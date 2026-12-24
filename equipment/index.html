@@ -430,7 +430,8 @@ function subscribeDb() {
 }
 
 /* ===== 구글 시트(Apps Script) 모드 =====
-   읽기: GET ?key=… → { ok, items, txns }. 쓰기: POST(JSON, text/plain로 보내 preflight 회피) 뒤 전체를 다시 불러와 반영한다(낙관적 갱신 없음).
+   읽기·쓰기 모두 POST(JSON 본문, text/plain로 보내 preflight 회피). 키는 URL 쿼리에 싣지 않고 본문에만 넣는다(브라우저 기록·서버 로그·리퍼러에 남지 않게).
+   읽기: { key, action:"list" } → { ok, items, txns }. 쓰기: set_item·delete_item·set_txn·delete_txn 뒤 전체를 다시 불러와 반영한다(낙관적 갱신 없음).
    비밀키는 localStorage에만 두고, 키가 틀리면 지우고 다시 묻는다. */
 let sheetsLoadedAt = 0, sheetsBusy = false;
 function sheetsKey() { try { return localStorage.getItem(SHEETS_KEY_LS) || ""; } catch (e) { return ""; } }
@@ -453,12 +454,7 @@ async function sheetsFetch(body) {
   const key = sheetsKey();
   let res;
   try {
-    if (body) {
-      res = await fetch(SHEETS_API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key }, body)), redirect: "follow" });
-    } else {
-      const url = SHEETS_API_URL + (SHEETS_API_URL.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(key) + "&_=" + Date.now();
-      res = await fetch(url, { redirect: "follow", cache: "no-store" });
-    }
+    res = await fetch(SHEETS_API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key }, body || { action: "list" })), redirect: "follow", cache: "no-store" });
   } catch (e) { const err = new Error("구글 시트에 연결할 수 없습니다. 네트워크를 확인하세요."); err.code = "network"; throw err; }
   let json = null;
   try { json = await res.json(); }
@@ -484,7 +480,7 @@ async function loadSheets(opts) {
   sheetsBusy = true; $("btn-refresh").disabled = true;
   if (!opts.quiet) setStatus("구글 시트에서 불러오는 중", "");
   try {
-    const data = await sheetsFetch(null);
+    const data = await sheetsFetch({ action: "list" });
     state.items = new Map((data.items || []).map((x) => [x.id, x]));
     state.txns = new Map((data.txns || []).map((x) => [x.id, x]));
     sheetsLoadedAt = Date.now();
