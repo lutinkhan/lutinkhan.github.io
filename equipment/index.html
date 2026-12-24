@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>바나다 장비 재고 관리</title>
-<meta name="claude:search" content="커피머신, 제빙기, 키오스크 같은 매장 장비의 품목과 현재 재고, 입고·출고 내역을 관리하는 재고 관리 페이지입니다. 일자별·품목별로 입출고를 조회하고, 품목을 등록·수정하며, 재고현황과 입출고 내역을 엑셀 파일로 내려받습니다. 상단 탭으로 재고현황 수량, 재고현황 금액(같은 품목이라도 입고 단가별로 줄을 나눠 현재수량 × 단가로 계산), 입출고 내역, 입출고 등록, 품목 관리를 오갑니다. 장비 대장, 자산 입출고 장부, 재고 관리 프로그램이라고도 부릅니다.">
+<meta name="claude:search" content="커피머신, 제빙기, 키오스크 같은 매장 장비의 품목과 현재 재고, 입고·출고 내역을 관리하는 재고 관리 페이지입니다. 일자별·품목별로 입출고를 조회하고, 품목을 등록·수정하며, 재고현황과 입출고 내역을 엑셀 파일로 내려받습니다. 상단 탭으로 메인(품목·모델·상태·수량만 보이는 간단한 재고표), 재고현황 수량, 재고현황 금액(같은 품목이라도 입고 단가별로 줄을 나눠 현재수량 × 단가로 계산), 입출고 내역, 입출고 등록, 품목 관리를 오갑니다. 장비 대장, 자산 입출고 장부, 재고 관리 프로그램이라고도 부릅니다.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <style>
@@ -181,10 +181,13 @@ tr.item-row td { font-weight: 600; }
       </div>
       <div class="btn-row">
         <span class="status" id="status">불러오는 중</span>
+        <button class="btn" id="btn-refresh" type="button" hidden title="구글 시트에서 최신 데이터를 다시 불러옵니다">새로고침</button>
+        <button class="btn" id="btn-sheets-key" type="button" hidden title="구글 시트 연결 키를 다시 입력합니다">연결 키</button>
         <button class="btn primary" id="btn-export-all" type="button">전체 엑셀 다운로드</button>
       </div>
     </div>
     <nav class="tabs" role="tablist" id="tabs">
+      <button class="tab" role="tab" data-tab="main" type="button">메인</button>
       <button class="tab" role="tab" data-tab="stock" type="button">재고현황 · 수량</button>
       <button class="tab" role="tab" data-tab="value" type="button">재고현황 · 금액</button>
       <button class="tab" role="tab" data-tab="history" type="button">입출고 내역</button>
@@ -196,6 +199,18 @@ tr.item-row td { font-weight: 600; }
 
 <main>
   <div class="notice" id="readonly-notice" hidden>보기 전용 권한입니다. 조회와 엑셀 다운로드는 가능하지만 등록·수정은 저장되지 않습니다.</div>
+
+  <!-- 메인: 품목 · 모델 · 상태 · 수량만 -->
+  <section class="view" id="view-main" hidden>
+    <div class="card">
+      <div class="filters">
+        <div class="field grow"><label for="mn-q">품목 검색</label><input type="search" id="mn-q" placeholder="품목명, 모델, 상태"></div>
+        <label class="check"><input type="checkbox" id="mn-hide-zero" checked> 재고 0 숨기기</label>
+        <button class="btn" id="btn-export-main" type="button">메인 엑셀</button>
+      </div>
+      <div class="table-wrap" id="main-table"></div>
+    </div>
+  </section>
 
   <!-- 재고현황 -->
   <section class="view" id="view-stock" hidden>
@@ -326,12 +341,20 @@ tr.item-row td { font-weight: 600; }
    공유 데이터(db) 모드에서는 쓰지 않고, 로컬(파일로 열었을 때) 모드에서 저장된 데이터가 없을 때만 사용한다. */
 const SEED = (window.VANADA_SEED && window.VANADA_SEED.items) ? window.VANADA_SEED : { items: [], txns: [] };
 const CONDITIONS = ["신품", "미사용 개봉품", "중고 A", "중고 B", "중고 C", "중고"];
-const TABS = ["stock", "value", "history", "entry", "items"];
+const TABS = ["main", "stock", "value", "history", "entry", "items"];
 const LS_KEY = "vanada_equip_v1";
+
+/* ===== 구글 시트 공용 저장소 설정 =====
+   Apps Script 웹앱 URL(https://script.google.com/macros/s/.../exec)을 넣으면,
+   claude.ai 밖(GitHub Pages·로컬 파일)에서 열었을 때 localStorage 대신 구글 시트를 공용 저장소로 쓴다.
+   비워 두면 기존처럼 이 브라우저(localStorage)에만 저장한다.
+   비밀키는 HTML에 넣지 않는다: 첫 접속 때 한 번 입력받아 이 브라우저의 localStorage에만 보관한다. */
+const SHEETS_API_URL = "";
+const SHEETS_KEY_LS = "vanada_equip_sheets_key";
 
 /* ===== 상태 ===== */
 const state = {
-  mode: "loading",          // loading | db | local
+  mode: "loading",          // loading | db | local | sheets
   canWrite: true,
   items: new Map(),
   txns: new Map(),
@@ -366,22 +389,27 @@ function handleWriteError(e) {
   const code = e && e.code;
   if (code === "invalid_argument") { state.canWrite = false; $("readonly-notice").hidden = false; toast("보기 전용 권한이라 저장할 수 없습니다."); }
   else if (code === "quota_exceeded") toast("저장 공간이 가득 찼습니다. 오래된 내역을 삭제한 뒤 다시 시도하세요.");
+  else if (code === "unauthorized" || code === "network" || code === "bad_response" || code === "no_key") toast(e.message);
   else toast("저장하지 못했습니다. 잠시 후 다시 시도하세요." + (e && e.message ? " (" + e.message + ")" : ""));
 }
 async function putItem(item) {
   if (state.mode === "db") { await db.doc("items/" + item.id).set(item); }
+  else if (state.mode === "sheets") { await sheetsWrite("set_item", { data: item }); }
   else { state.items.set(item.id, item); saveLocal(); render(); }
 }
 async function removeItem(id) {
   if (state.mode === "db") { await db.doc("items/" + id).delete(); }
+  else if (state.mode === "sheets") { await sheetsWrite("delete_item", { id }); }
   else { state.items.delete(id); saveLocal(); render(); }
 }
 async function putTxn(t) {
   if (state.mode === "db") { await db.doc("txns/" + t.id).set(t); }
+  else if (state.mode === "sheets") { await sheetsWrite("set_txn", { data: t }); }
   else { state.txns.set(t.id, t); saveLocal(); render(); }
 }
 async function removeTxn(id) {
   if (state.mode === "db") { await db.doc("txns/" + id).delete(); }
+  else if (state.mode === "sheets") { await sheetsWrite("delete_txn", { id }); }
   else { state.txns.delete(id); saveLocal(); render(); }
 }
 
@@ -399,6 +427,96 @@ function subscribeDb() {
     if (!snap.metadata.fromCache) { okTxns = true; settle(); }
     render();
   }, fail);
+}
+
+/* ===== 구글 시트(Apps Script) 모드 =====
+   읽기: GET ?key=… → { ok, items, txns }. 쓰기: POST(JSON, text/plain로 보내 preflight 회피) 뒤 전체를 다시 불러와 반영한다(낙관적 갱신 없음).
+   비밀키는 localStorage에만 두고, 키가 틀리면 지우고 다시 묻는다. */
+let sheetsLoadedAt = 0, sheetsBusy = false;
+function sheetsKey() { try { return localStorage.getItem(SHEETS_KEY_LS) || ""; } catch (e) { return ""; } }
+function setSheetsKey(k) { try { if (k) localStorage.setItem(SHEETS_KEY_LS, k); else localStorage.removeItem(SHEETS_KEY_LS); } catch (e) { /* 저장 불가 환경 */ } }
+function askSheetsKey(message) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; modalOnClose = null; resolve(v); };
+    openModal("구글 시트 연결 키", `
+      <p style="margin:0 0 10px; color:var(--muted); font-size:13px; line-height:1.5">${esc(message || "이 페이지는 구글 시트를 공용 저장소로 씁니다. 관리자에게 받은 연결 키를 입력하세요. 키는 이 브라우저에만 저장되며, 한 번 입력하면 다시 묻지 않습니다.")}</p>
+      <div class="field"><label for="sk-input">연결 키</label><input id="sk-input" type="password" autocomplete="off" placeholder="연결 키"></div>`, [
+      { label: "취소", onClick: () => { closeModal(); finish(null); } },
+      { label: "연결", cls: "primary", onClick: () => { const v = $("sk-input").value.trim(); if (!v) { toast("연결 키를 입력하세요."); return; } modalOnClose = null; closeModal(); finish(v); } }
+    ]);
+    modalOnClose = () => finish(null);
+    $("sk-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("modal-foot").querySelector(".primary").click(); } });
+  });
+}
+async function sheetsFetch(body) {
+  const key = sheetsKey();
+  let res;
+  try {
+    if (body) {
+      res = await fetch(SHEETS_API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ key }, body)), redirect: "follow" });
+    } else {
+      const url = SHEETS_API_URL + (SHEETS_API_URL.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(key) + "&_=" + Date.now();
+      res = await fetch(url, { redirect: "follow", cache: "no-store" });
+    }
+  } catch (e) { const err = new Error("구글 시트에 연결할 수 없습니다. 네트워크를 확인하세요."); err.code = "network"; throw err; }
+  let json = null;
+  try { json = await res.json(); }
+  catch (e) { const err = new Error("서버 응답을 읽을 수 없습니다 (" + res.status + "). Apps Script 배포 설정(액세스: 모든 사용자)을 확인하세요."); err.code = "bad_response"; throw err; }
+  if (!json || json.ok !== true) {
+    const code = json && json.error;
+    const err = new Error(code === "unauthorized" ? "연결 키가 올바르지 않습니다. 다시 입력하세요." : code === "busy" ? "다른 사용자가 저장 중입니다. 잠시 후 다시 시도하세요." : "서버 오류: " + (code || "알 수 없음"));
+    err.code = code === "unauthorized" ? "unauthorized" : "server"; throw err;
+  }
+  return json;
+}
+async function ensureSheetsKey(message) {
+  if (sheetsKey()) return true;
+  const k = await askSheetsKey(message);
+  if (!k) return false;
+  setSheetsKey(k); return true;
+}
+function timeHM() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+async function loadSheets(opts) {
+  opts = opts || {};
+  if (sheetsBusy) return false;
+  if (!(await ensureSheetsKey(opts.message))) { setStatus("연결 키를 입력해야 공용 데이터를 볼 수 있습니다", "warn"); render(); return false; }
+  sheetsBusy = true; $("btn-refresh").disabled = true;
+  if (!opts.quiet) setStatus("구글 시트에서 불러오는 중", "");
+  try {
+    const data = await sheetsFetch(null);
+    state.items = new Map((data.items || []).map((x) => [x.id, x]));
+    state.txns = new Map((data.txns || []).map((x) => [x.id, x]));
+    sheetsLoadedAt = Date.now();
+    render(); renderStockHint();
+    setStatus("구글 시트 연결됨 · " + timeHM() + " 기준", "ok");
+    return true;
+  } catch (e) {
+    if (e.code === "unauthorized") {
+      setSheetsKey(""); setStatus("연결 키가 올바르지 않습니다", "err");
+      sheetsBusy = false; $("btn-refresh").disabled = false;
+      return loadSheets({ message: "연결 키가 올바르지 않습니다. 관리자에게 받은 키를 다시 입력하세요." });
+    }
+    setStatus(e.code === "network" ? "구글 시트에 연결하지 못했습니다" : "데이터를 불러오지 못했습니다", "err");
+    toast(e.message);
+    return false;
+  } finally { sheetsBusy = false; $("btn-refresh").disabled = false; }
+}
+async function sheetsWrite(action, payload) {
+  if (!(await ensureSheetsKey())) { const err = new Error("연결 키가 없어 저장하지 못했습니다."); err.code = "no_key"; throw err; }
+  setStatus("구글 시트에 저장 중", "");
+  try { await sheetsFetch(Object.assign({ action }, payload)); }
+  catch (e) {
+    if (e.code === "unauthorized") setSheetsKey("");
+    setStatus(e.code === "unauthorized" ? "연결 키가 올바르지 않습니다" : "구글 시트에 저장하지 못했습니다", "err");
+    throw e;
+  }
+  await loadSheets({ quiet: true });
+}
+async function changeSheetsKey() {
+  const k = await askSheetsKey("새 연결 키를 입력하면 이 브라우저에 저장된 키를 바꿉니다.");
+  if (!k) return;
+  setSheetsKey(k); await loadSheets();
 }
 
 /* ===== 계산 ===== */
@@ -534,6 +652,34 @@ function renderTilesValue() {
 }
 function stockClass(n) { return n < 0 ? "stock-neg" : n === 0 ? "stock-zero" : ""; }
 const EMPTY_STOCK = () => `<div class="empty">${state.items.size ? "조회조건에 맞는 품목이 없습니다." : "등록된 품목이 없습니다. 품목 관리에서 추가하세요."}</div>`;
+/* 메인: 품목 · 모델 · 상태 · 수량(현재재고)만. 조회조건은 검색어와 재고 0 숨기기뿐. */
+function mainRows(filtered) {
+  const q = filtered ? $("mn-q").value.trim().toLowerCase() : "";
+  const hideZero = filtered ? $("mn-hide-zero").checked : false;
+  const out = [];
+  for (const it of sortedItems()) {
+    if (q && ![it.name, it.model, it.condition].some((v) => String(v || "").toLowerCase().includes(q))) continue;
+    const stock = stockOf(it.id);
+    if (hideZero && stock === 0) continue;
+    out.push({ item: it, stock });
+  }
+  return out;
+}
+function renderMain() {
+  const rows = mainRows(true);
+  if (!rows.length) { $("main-table").innerHTML = EMPTY_STOCK(); return; }
+  const tq = rows.reduce((s, r) => s + r.stock, 0);
+  $("main-table").innerHTML = `<table>
+    <thead><tr><th>품목</th><th>모델 · 규격</th><th>상태</th><th class="r">수량</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr>
+      <td><strong>${esc(r.item.name)}</strong></td>
+      <td class="muted">${esc(r.item.model)}</td>
+      <td>${esc(r.item.condition)}</td>
+      <td class="r num ${stockClass(r.stock)}">${fmt(r.stock)}</td>
+    </tr>`).join("")}</tbody>
+    <tfoot><tr><td colspan="3">합계 (${fmt(rows.length)}종)</td><td class="r num">${fmt(tq)}</td></tr></tfoot>
+  </table>`;
+}
 function renderStock() {
   const rows = stockRows(true, "st");
   if (!rows.length) { $("stock-table").innerHTML = EMPTY_STOCK(); return; }
@@ -657,6 +803,7 @@ function render() {
   renderSelects();
   renderTiles();
   renderTilesValue();
+  renderMain();
   renderStock();
   renderValue();
   renderHistory();
@@ -667,7 +814,7 @@ function render() {
 
 /* ===== 탭 ===== */
 function showTab(name, pushHash) {
-  if (!TABS.includes(name)) name = "stock";
+  if (!TABS.includes(name)) name = "main";
   state.tab = name;
   for (const b of document.querySelectorAll(".tab")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const t of TABS) $("view-" + t).hidden = t !== name;
@@ -679,6 +826,10 @@ function sheetFromRows(rows, widths) {
   const ws = XLSX.utils.json_to_sheet(rows);
   if (widths) ws["!cols"] = widths.map((w) => ({ wch: w }));
   return ws;
+}
+const MAIN_W = [20, 24, 12, 8];
+function mainSheetRows(filtered) {
+  return mainRows(filtered).map((r) => ({ "품목": r.item.name, "모델·규격": r.item.model, "상태": r.item.condition, "수량": r.stock }));
 }
 function stockSheetRows(filtered, prefix) {
   return stockRows(filtered, prefix || "st").map((r) => ({ "구분": r.item.category, "품목": r.item.name, "모델·규격": r.item.model, "상태": r.item.condition, "현재재고": r.stock, "입고누계": r.inQ, "출고누계": r.outQ, "기준단가": Number(r.item.unitPrice) || 0, "장부단가": Number(r.item.bookPrice) || "", "최근입출고일": r.last, "비고": r.item.note || "" }));
@@ -717,6 +868,11 @@ async function saveWorkbook(wb, filename) {
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
 function stamp() { return today().replace(/-/g, ""); }
+function exportMain() {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(mainSheetRows(true), MAIN_W), "메인");
+  saveWorkbook(wb, `메인_${stamp()}.xlsx`);
+}
 function exportStock() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(true, "st"), STOCK_W), "재고현황_수량");
@@ -747,6 +903,7 @@ function exportItems() {
 function exportAll() {
   const all = [...state.txns.values()];
   const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(mainSheetRows(false), MAIN_W), "메인");
   XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(false, "st"), STOCK_W), "재고현황_수량");
   XLSX.utils.book_append_sheet(wb, sheetFromRows(valueSheetRows(false), VALUE_W), "재고현황_금액");
   XLSX.utils.book_append_sheet(wb, sheetFromRows(txSheetRows(all), [12, 8, 16, 20, 22, 12, 8, 14, 14, 18, 40]), "입출고내역");
@@ -756,7 +913,7 @@ function exportAll() {
 }
 
 /* ===== 모달 ===== */
-let modalSubmit = null;
+let modalSubmit = null, modalOnClose = null;
 function openModal(title, bodyHtml, buttons) {
   $("modal-title").textContent = title;
   $("modal-body").innerHTML = bodyHtml;
@@ -765,7 +922,7 @@ function openModal(title, bodyHtml, buttons) {
   $("modal-back").classList.add("open");
   const first = $("modal-body").querySelector("input, select, textarea"); if (first) first.focus();
 }
-function closeModal() { $("modal-back").classList.remove("open"); modalSubmit = null; }
+function closeModal() { $("modal-back").classList.remove("open"); modalSubmit = null; const cb = modalOnClose; modalOnClose = null; if (cb) cb(); }
 function confirmModal(title, text, onYes, yesLabel) {
   openModal(title, `<p style="margin:0">${esc(text)}</p>`, [{ label: "취소" }, { label: yesLabel || "삭제", cls: "primary", onClick: async () => { closeModal(); await onYes(); } }]);
 }
@@ -880,7 +1037,7 @@ function setRange(kind) {
 }
 
 /* ===== 화면 상태 보존 (재게시 시 입력값 유지) ===== */
-const HOT_FIELDS = ["st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero", "va-asof", "va-cat", "va-cond", "va-q", "va-hide-zero", "hi-from", "hi-to", "hi-item", "hi-type", "hi-q", "tx-date", "tx-type", "tx-item", "tx-qty", "tx-price", "tx-partner", "tx-note", "it-q"];
+const HOT_FIELDS = ["mn-q", "mn-hide-zero", "st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero", "va-asof", "va-cat", "va-cond", "va-q", "va-hide-zero", "hi-from", "hi-to", "hi-item", "hi-type", "hi-q", "tx-date", "tx-type", "tx-item", "tx-qty", "tx-price", "tx-partner", "tx-note", "it-q"];
 function uiState() {
   const f = {}; for (const id of HOT_FIELDS) { const el = $(id); f[id] = el.type === "checkbox" ? el.checked : el.value; }
   return { tab: state.tab, editingTxn: state.editingTxn, fields: f };
@@ -896,6 +1053,8 @@ function restoreUi(s) {
 function bind() {
   $("tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab, true); });
   addEventListener("hashchange", () => showTab(location.hash.slice(1), false));
+  for (const id of ["mn-q", "mn-hide-zero"]) $(id).addEventListener("input", renderMain);
+  $("btn-export-main").addEventListener("click", exportMain);
   for (const id of ["st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero"]) $(id).addEventListener("input", renderStock);
   for (const id of ["va-asof", "va-cat", "va-cond", "va-q", "va-hide-zero"]) $(id).addEventListener("input", renderValue);
   $("btn-export-value").addEventListener("click", exportValue);
@@ -908,6 +1067,10 @@ function bind() {
   $("tx-item").addEventListener("change", () => { if ($("tx-item").value && !state.editingTxn) $("tx-price").value = defaultPriceFor($("tx-item").value, $("tx-type").value); renderStockHint(); });
   $("btn-add-item").addEventListener("click", () => openItemForm(null));
   $("btn-export-all").addEventListener("click", exportAll);
+  $("btn-refresh").addEventListener("click", () => loadSheets());
+  $("btn-sheets-key").addEventListener("click", changeSheetsKey);
+  // 다른 탭/기기에서 등록한 내용이 보이도록, 화면으로 돌아왔을 때 30초 이상 지났으면 다시 불러온다.
+  document.addEventListener("visibilitychange", () => { if (state.mode === "sheets" && document.visibilityState === "visible" && sheetsKey() && Date.now() - sheetsLoadedAt > 30000) loadSheets({ quiet: true }); });
   $("btn-export-stock").addEventListener("click", exportStock);
   $("btn-export-history").addEventListener("click", exportHistory);
   $("btn-export-items").addEventListener("click", exportItems);
@@ -933,7 +1096,7 @@ function bind() {
 function start(saved) {
   bind();
   $("tx-date").value = today();
-  showTab(location.hash.slice(1) || "stock", false);
+  showTab(location.hash.slice(1) || "main", false);
   const inClaude = !!(window.claude && typeof window.claude.use === "function");
   if (inClaude) {
     setStatus("공유 데이터 연결 중", "");
@@ -943,6 +1106,11 @@ function start(saved) {
       else { clearTimeout(loadTimer); state.mode = "local"; loadLocal(false); setStatus("로그인 후 공유 데이터를 볼 수 있습니다", "warn"); render(); }
     });
     window.claude.use("downloads").then((dl) => { downloads = dl; });
+  } else if (SHEETS_API_URL) {
+    // 구글 시트 공용 저장소: 모든 기기·사용자가 같은 데이터를 본다. 초기 데이터는 시트에 있으므로 seed.js는 쓰지 않는다.
+    state.mode = "sheets";
+    $("btn-refresh").hidden = false; $("btn-sheets-key").hidden = false;
+    loadSheets();
   } else {
     // 공개 웹(github.io 등)에서는 초기 예시 데이터를 넣지 않고, 이 브라우저에만 저장됨을 알린다.
     const publicHost = /\.(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(location.hostname);
