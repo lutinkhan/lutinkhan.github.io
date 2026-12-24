@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>바나다 장비 재고 관리</title>
-<meta name="claude:search" content="커피머신, 제빙기, 키오스크 같은 매장 장비의 품목과 현재 재고, 입고·출고 내역을 관리하는 재고 관리 페이지입니다. 일자별·품목별로 입출고를 조회하고, 품목을 등록·수정하며, 재고현황과 입출고 내역을 엑셀 파일로 내려받습니다. 상단 탭으로 재고현황, 입출고 내역, 입출고 등록, 품목 관리를 오갑니다. 장비 대장, 자산 입출고 장부, 재고 관리 프로그램이라고도 부릅니다.">
+<meta name="claude:search" content="커피머신, 제빙기, 키오스크 같은 매장 장비의 품목과 현재 재고, 입고·출고 내역을 관리하는 재고 관리 페이지입니다. 일자별·품목별로 입출고를 조회하고, 품목을 등록·수정하며, 재고현황과 입출고 내역을 엑셀 파일로 내려받습니다. 상단 탭으로 재고현황 수량, 재고현황 금액(같은 품목이라도 입고 단가별로 줄을 나눠 현재수량 × 단가로 계산), 입출고 내역, 입출고 등록, 품목 관리를 오갑니다. 장비 대장, 자산 입출고 장부, 재고 관리 프로그램이라고도 부릅니다.">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <style>
@@ -134,6 +134,10 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
 .tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
 .stock-zero { color: var(--muted); }
 .stock-neg { color: var(--out); font-weight: 700; }
+tr.lot td { background: var(--surface-2); color: var(--muted); font-size: 13px; padding-top: 5px; padding-bottom: 5px; }
+tr.lot td.r { color: var(--ink); }
+tr.lot td:first-child { padding-left: 28px; }
+tr.item-row td { font-weight: 600; }
 .muted { color: var(--muted); }
 .row-actions { display: flex; gap: 4px; }
 
@@ -181,7 +185,8 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
       </div>
     </div>
     <nav class="tabs" role="tablist" id="tabs">
-      <button class="tab" role="tab" data-tab="stock" type="button">재고현황</button>
+      <button class="tab" role="tab" data-tab="stock" type="button">재고현황 · 수량</button>
+      <button class="tab" role="tab" data-tab="value" type="button">재고현황 · 금액</button>
       <button class="tab" role="tab" data-tab="history" type="button">입출고 내역</button>
       <button class="tab" role="tab" data-tab="entry" type="button">입출고 등록</button>
       <button class="tab" role="tab" data-tab="items" type="button">품목 관리</button>
@@ -202,9 +207,29 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
         <div class="field"><label for="st-cond">상태</label><select id="st-cond"><option value="">전체</option></select></div>
         <div class="field grow"><label for="st-q">품목 검색</label><input type="search" id="st-q" placeholder="품목명, 모델, 비고"></div>
         <label class="check"><input type="checkbox" id="st-hide-zero"> 재고 0 숨기기</label>
-        <button class="btn" id="btn-export-stock" type="button">재고현황 엑셀</button>
+        <button class="btn" id="btn-export-stock" type="button">재고수량 엑셀</button>
       </div>
       <div class="table-wrap" id="stock-table"></div>
+    </div>
+  </section>
+
+  <!-- 재고현황 · 금액 (단가별) -->
+  <section class="view" id="view-value" hidden>
+    <div class="tiles" id="tiles-value"></div>
+    <div class="card">
+      <div class="filters">
+        <div class="field"><label for="va-asof">기준일</label><input type="date" id="va-asof"></div>
+        <div class="field"><label for="va-cat">구분</label><select id="va-cat"><option value="">전체</option></select></div>
+        <div class="field"><label for="va-cond">상태</label><select id="va-cond"><option value="">전체</option></select></div>
+        <div class="field grow"><label for="va-q">품목 검색</label><input type="search" id="va-q" placeholder="품목명, 모델, 비고"></div>
+        <label class="check"><input type="checkbox" id="va-hide-zero" checked> 재고 0 숨기기</label>
+        <button class="btn" id="btn-export-value" type="button">재고금액 엑셀</button>
+      </div>
+      <div class="card-head">
+        <h2>단가별 재고금액</h2>
+        <span class="hint">같은 품목이라도 입고 단가가 다르면 줄을 나눠 계산합니다 (현재수량 × 해당 단가)</span>
+      </div>
+      <div class="table-wrap" id="value-table"></div>
     </div>
   </section>
 
@@ -252,7 +277,8 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
             <div class="field span2"><label for="tx-item">품목</label><select id="tx-item" required></select>
               <div class="stock-hint" id="tx-stock-hint"></div></div>
             <div class="field"><label for="tx-qty">수량</label><input type="number" id="tx-qty" step="1" required placeholder="조정은 +/- 입력"></div>
-            <div class="field"><label for="tx-price">단가 (원)</label><input type="number" id="tx-price" step="1" min="0" placeholder="품목 단가 자동 입력"></div>
+            <div class="field"><label for="tx-price">단가 (원)</label><input type="number" id="tx-price" step="1" min="0" list="lot-prices" placeholder="품목 기준단가 자동 입력"><datalist id="lot-prices"></datalist>
+              <div class="stock-hint" id="tx-lot-hint"></div></div>
             <div class="field span2"><label for="tx-partner">거래처 · 매장</label><input type="text" id="tx-partner" placeholder="예: 업체명, 매장명"></div>
             <div class="field span2"><label for="tx-note">비고</label><input type="text" id="tx-note" placeholder="점검 필요, 계약 근거 등"></div>
           </div>
@@ -300,7 +326,7 @@ tfoot td { font-weight: 700; background: var(--surface-2); }
    공유 데이터(db) 모드에서는 쓰지 않고, 로컬(파일로 열었을 때) 모드에서 저장된 데이터가 없을 때만 사용한다. */
 const SEED = (window.VANADA_SEED && window.VANADA_SEED.items) ? window.VANADA_SEED : { items: [], txns: [] };
 const CONDITIONS = ["신품", "미사용 개봉품", "중고 A", "중고 B", "중고 C", "중고"];
-const TABS = ["stock", "history", "entry", "items"];
+const TABS = ["stock", "value", "history", "entry", "items"];
 const LS_KEY = "vanada_equip_v1";
 
 /* ===== 상태 ===== */
@@ -393,12 +419,33 @@ function lastMoveDate(itemId) {
 function sortedItems() {
   return [...state.items.values()].sort((a, b) => (a.category || "").localeCompare(b.category || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko") || (a.condition || "").localeCompare(b.condition || "", "ko"));
 }
-function stockRows(filtered) {
-  const asOf = $("st-asof").value || "";
-  const cat = $("st-cat").value, cond = $("st-cond").value, q = $("st-q").value.trim().toLowerCase(), hideZero = $("st-hide-zero").checked;
+/* 단가별(로트) 재고: 같은 품목이라도 입고 단가가 다르면 따로 센다. 출고·조정은 입력한 단가의 로트에서 차감한다. */
+function lotsOf(itemId, asOf) {
+  const m = new Map();
+  for (const t of state.txns.values()) {
+    if (t.itemId !== itemId) continue;
+    if (asOf && t.date > asOf) continue;
+    const price = Number(t.unitPrice) || 0;
+    const lot = m.get(price) || { price, inQ: 0, outQ: 0, adjQ: 0, stock: 0, last: "" };
+    if (t.type === "입고") lot.inQ += t.qty; else if (t.type === "출고") lot.outQ += t.qty; else lot.adjQ += t.qty;
+    lot.stock += signedQty(t);
+    if (t.date > lot.last) lot.last = t.date;
+    m.set(price, lot);
+  }
+  return [...m.values()].sort((a, b) => b.price - a.price);
+}
+function valueOf(itemId, asOf) { return lotsOf(itemId, asOf).reduce((s, l) => s + l.stock * l.price, 0); }
+function lotsText(lots) { const live = lots.filter((l) => l.stock !== 0); return live.length ? live.map((l) => `${fmt(l.price)}원 ${fmt(l.stock)}대`).join(" / ") : "없음"; }
+
+/* prefix: "st"(수량 탭) 또는 "va"(금액 탭)의 조회조건을 읽는다 */
+function stockRows(filtered, prefix) {
+  prefix = prefix || "st";
+  const asOf = $(prefix + "-asof").value || "";
+  const cat = $(prefix + "-cat").value, cond = $(prefix + "-cond").value, q = $(prefix + "-q").value.trim().toLowerCase(), hideZero = $(prefix + "-hide-zero").checked;
   return sortedItems().map((it) => {
-    const stock = stockOf(it.id, asOf || null);
-    return { item: it, stock, amount: stock * (Number(it.unitPrice) || 0), last: lastMoveDate(it.id) };
+    const lots = lotsOf(it.id, asOf || null);
+    const stock = lots.reduce((s, l) => s + l.stock, 0);
+    return { item: it, lots, stock, inQ: lots.reduce((s, l) => s + l.inQ, 0), outQ: lots.reduce((s, l) => s + l.outQ, 0), amount: lots.reduce((s, l) => s + l.stock * l.price, 0), last: lots.reduce((d, l) => l.last > d ? l.last : d, "") };
   }).filter((r) => {
     if (!filtered) return true;
     if (cat && r.item.category !== cat) return false;
@@ -445,46 +492,100 @@ function renderSelects() {
   const items = sortedItems();
   const cats = [...new Set(items.map((i) => i.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
   const conds = [...new Set(items.map((i) => i.condition).filter(Boolean))];
-  fillSelect($("st-cat"), cats.map((c) => ({ value: c, label: c })), true, "전체");
-  fillSelect($("st-cond"), conds.map((c) => ({ value: c, label: c })), true, "전체");
+  for (const p of ["st", "va"]) {
+    fillSelect($(p + "-cat"), cats.map((c) => ({ value: c, label: c })), true, "전체");
+    fillSelect($(p + "-cond"), conds.map((c) => ({ value: c, label: c })), true, "전체");
+  }
   const itemOpts = items.map((i) => ({ value: i.id, label: itemLabel(i) }));
   fillSelect($("hi-item"), itemOpts, true, "전체 품목");
   fillSelect($("tx-item"), itemOpts.map((o) => ({ value: o.value, label: o.label + "  (재고 " + stockOf(o.value) + ")" })), true, items.length ? "품목을 선택하세요" : "등록된 품목이 없습니다");
 }
-function renderTiles() {
-  const rows = stockRows(false);
-  const totalQty = rows.reduce((s, r) => s + r.stock, 0);
-  const totalAmt = rows.reduce((s, r) => s + r.amount, 0);
+function monthTotals() {
   const ym = today().slice(0, 7);
-  let inQ = 0, outQ = 0;
-  for (const t of state.txns.values()) { if (t.date.startsWith(ym)) { if (t.type === "입고") inQ += t.qty; else if (t.type === "출고") outQ += t.qty; } }
+  const r = { ym, inQ: 0, outQ: 0, inAmt: 0, outAmt: 0 };
+  for (const t of state.txns.values()) {
+    if (!t.date.startsWith(ym)) continue;
+    const amt = Math.abs(t.qty) * (Number(t.unitPrice) || 0);
+    if (t.type === "입고") { r.inQ += t.qty; r.inAmt += amt; } else if (t.type === "출고") { r.outQ += t.qty; r.outAmt += amt; }
+  }
+  return r;
+}
+const unit = (u) => `<span class="muted" style="font-size:14px"> ${u}</span>`;
+function renderTiles() {
+  const rows = stockRows(false, "st");
+  const totalQty = rows.reduce((s, r) => s + r.stock, 0);
+  const m = monthTotals();
   $("tiles").innerHTML = `
-    <div class="tile"><div class="label">등록 품목</div><div class="value num">${fmt(rows.length)}<span class="muted" style="font-size:14px"> 종</span></div><div class="sub">재고 보유 ${fmt(rows.filter((r) => r.stock > 0).length)}종</div></div>
-    <div class="tile"><div class="label">현재 총 재고</div><div class="value num">${fmt(totalQty)}<span class="muted" style="font-size:14px"> 대</span></div><div class="sub">기준일 오늘</div></div>
-    <div class="tile"><div class="label">재고 금액 (단가 기준)</div><div class="value num">${fmt(totalAmt)}<span class="muted" style="font-size:14px"> 원</span></div><div class="sub">수량 × 단가 합계</div></div>
-    <div class="tile in"><div class="label">이번 달 입고</div><div class="value num">${fmt(inQ)}<span class="muted" style="font-size:14px"> 대</span></div><div class="sub">${esc(ym)}</div></div>
-    <div class="tile out"><div class="label">이번 달 출고</div><div class="value num">${fmt(outQ)}<span class="muted" style="font-size:14px"> 대</span></div><div class="sub">${esc(ym)}</div></div>`;
+    <div class="tile"><div class="label">등록 품목</div><div class="value num">${fmt(rows.length)}${unit("종")}</div><div class="sub">재고 보유 ${fmt(rows.filter((r) => r.stock > 0).length)}종</div></div>
+    <div class="tile"><div class="label">현재 총 재고</div><div class="value num">${fmt(totalQty)}${unit("대")}</div><div class="sub">기준일 오늘</div></div>
+    <div class="tile in"><div class="label">이번 달 입고</div><div class="value num">${fmt(m.inQ)}${unit("대")}</div><div class="sub">${esc(m.ym)}</div></div>
+    <div class="tile out"><div class="label">이번 달 출고</div><div class="value num">${fmt(m.outQ)}${unit("대")}</div><div class="sub">${esc(m.ym)}</div></div>`;
+}
+function renderTilesValue() {
+  const rows = stockRows(false, "va");
+  const totalAmt = rows.reduce((s, r) => s + r.amount, 0);
+  const lotCount = rows.reduce((s, r) => s + r.lots.filter((l) => l.stock !== 0).length, 0);
+  const m = monthTotals();
+  $("tiles-value").innerHTML = `
+    <div class="tile"><div class="label">재고 금액 합계</div><div class="value num">${fmt(totalAmt)}${unit("원")}</div><div class="sub">단가별 현재수량 × 단가</div></div>
+    <div class="tile"><div class="label">재고 보유 품목 · 단가 줄</div><div class="value num">${fmt(rows.filter((r) => r.stock !== 0).length)}${unit("종")} <span class="muted" style="font-size:16px">/ ${fmt(lotCount)}줄</span></div><div class="sub">같은 품목의 다른 단가는 줄을 나눔</div></div>
+    <div class="tile in"><div class="label">이번 달 입고 금액</div><div class="value num">${fmt(m.inAmt)}${unit("원")}</div><div class="sub">${esc(m.ym)} · ${fmt(m.inQ)}대</div></div>
+    <div class="tile out"><div class="label">이번 달 출고 금액</div><div class="value num">${fmt(m.outAmt)}${unit("원")}</div><div class="sub">${esc(m.ym)} · ${fmt(m.outQ)}대</div></div>`;
 }
 function stockClass(n) { return n < 0 ? "stock-neg" : n === 0 ? "stock-zero" : ""; }
+const EMPTY_STOCK = () => `<div class="empty">${state.items.size ? "조회조건에 맞는 품목이 없습니다." : "등록된 품목이 없습니다. 품목 관리에서 추가하세요."}</div>`;
 function renderStock() {
-  const rows = stockRows(true);
-  if (!rows.length) { $("stock-table").innerHTML = `<div class="empty">${state.items.size ? "조회조건에 맞는 품목이 없습니다." : "등록된 품목이 없습니다. 품목 관리에서 추가하세요."}</div>`; return; }
-  const tq = rows.reduce((s, r) => s + r.stock, 0), ta = rows.reduce((s, r) => s + r.amount, 0);
+  const rows = stockRows(true, "st");
+  if (!rows.length) { $("stock-table").innerHTML = EMPTY_STOCK(); return; }
+  const tq = rows.reduce((s, r) => s + r.stock, 0), ti = rows.reduce((s, r) => s + r.inQ, 0), to = rows.reduce((s, r) => s + r.outQ, 0);
   $("stock-table").innerHTML = `<table>
-    <thead><tr><th>구분</th><th>품목</th><th>모델 · 규격</th><th>상태</th><th class="r">현재재고</th><th class="r">단가</th><th class="r">재고금액</th><th>최근 입출고</th><th>비고</th><th></th></tr></thead>
+    <thead><tr><th>구분</th><th>품목</th><th>모델 · 규격</th><th>상태</th><th class="r">현재재고</th><th class="r">입고 누계</th><th class="r">출고 누계</th><th>최근 입출고</th><th>비고</th><th></th></tr></thead>
     <tbody>${rows.map((r) => `<tr>
       <td><span class="tag">${esc(r.item.category)}</span></td>
       <td><strong>${esc(r.item.name)}</strong></td>
       <td class="muted">${esc(r.item.model)}</td>
       <td>${esc(r.item.condition)}</td>
       <td class="r num ${stockClass(r.stock)}">${fmt(r.stock)}</td>
-      <td class="r num">${fmt(r.item.unitPrice)}</td>
-      <td class="r num">${fmt(r.amount)}</td>
+      <td class="r num muted">${fmt(r.inQ)}</td>
+      <td class="r num muted">${fmt(r.outQ)}</td>
       <td class="num muted">${esc(r.last || "-")}</td>
       <td class="wrap muted">${esc(r.item.note)}</td>
       <td><div class="row-actions"><button class="btn sm" type="button" data-act="quick-in" data-id="${esc(r.item.id)}">입고</button><button class="btn sm" type="button" data-act="quick-out" data-id="${esc(r.item.id)}">출고</button></div></td>
     </tr>`).join("")}</tbody>
-    <tfoot><tr><td colspan="4">합계 (${fmt(rows.length)}종)</td><td class="r num">${fmt(tq)}</td><td></td><td class="r num">${fmt(ta)}</td><td colspan="3"></td></tr></tfoot>
+    <tfoot><tr><td colspan="4">합계 (${fmt(rows.length)}종)</td><td class="r num">${fmt(tq)}</td><td class="r num">${fmt(ti)}</td><td class="r num">${fmt(to)}</td><td colspan="3"></td></tr></tfoot>
+  </table>`;
+}
+function renderValue() {
+  const hideZero = $("va-hide-zero").checked;
+  const rows = stockRows(true, "va");
+  if (!rows.length) { $("value-table").innerHTML = EMPTY_STOCK(); return; }
+  const tq = rows.reduce((s, r) => s + r.stock, 0), ta = rows.reduce((s, r) => s + r.amount, 0);
+  const body = rows.map((r) => {
+    const lots = hideZero ? r.lots.filter((l) => l.stock !== 0) : r.lots;
+    const avg = r.stock ? Math.round(r.amount / r.stock) : 0;
+    const head = `<tr class="item-row">
+      <td><span class="tag">${esc(r.item.category)}</span></td>
+      <td><strong>${esc(r.item.name)}</strong></td>
+      <td class="muted">${esc(r.item.model)}</td>
+      <td>${esc(r.item.condition)}</td>
+      <td class="r num muted">${lots.length > 1 ? `${fmt(lots.length)}종 (평균 ${fmt(avg)})` : fmt(lots[0] ? lots[0].price : avg)}</td>
+      <td class="r num muted">${fmt(r.inQ)}</td><td class="r num muted">${fmt(r.outQ)}</td><td class="r num muted">${fmt(r.lots.reduce((s, l) => s + l.adjQ, 0))}</td>
+      <td class="r num ${stockClass(r.stock)}">${fmt(r.stock)}</td>
+      <td class="r num"><strong>${fmt(r.amount)}</strong></td>
+    </tr>`;
+    const lotRows = lots.length > 1 ? lots.map((l) => `<tr class="lot">
+      <td colspan="4">└ 단가 ${fmt(l.price)}원${l.last ? ` · 최근 ${esc(l.last)}` : ""}</td>
+      <td class="r num">${fmt(l.price)}</td>
+      <td class="r num">${fmt(l.inQ)}</td><td class="r num">${fmt(l.outQ)}</td><td class="r num">${l.adjQ > 0 ? "+" : ""}${fmt(l.adjQ)}</td>
+      <td class="r num ${stockClass(l.stock)}">${fmt(l.stock)}</td>
+      <td class="r num">${fmt(l.stock * l.price)}</td>
+    </tr>`).join("") : "";
+    return head + lotRows;
+  }).join("");
+  $("value-table").innerHTML = `<table>
+    <thead><tr><th>구분</th><th>품목</th><th>모델 · 규격</th><th>상태</th><th class="r">단가</th><th class="r">입고</th><th class="r">출고</th><th class="r">조정</th><th class="r">현재수량</th><th class="r">재고금액</th></tr></thead>
+    <tbody>${body}</tbody>
+    <tfoot><tr><td colspan="4">합계 (${fmt(rows.length)}종)</td><td></td><td colspan="3"></td><td class="r num">${fmt(tq)}</td><td class="r num">${fmt(ta)}</td></tr></tfoot>
   </table>`;
 }
 function txRowHtml(t, withActions) {
@@ -535,12 +636,29 @@ function renderItems() {
 }
 function renderStockHint() {
   const it = state.items.get($("tx-item").value);
-  $("tx-stock-hint").textContent = it ? `현재 재고 ${fmt(stockOf(it.id))}대 · 품목 단가 ${fmt(it.unitPrice)}원` : "";
+  if (!it) { $("tx-stock-hint").textContent = ""; $("tx-lot-hint").textContent = ""; $("lot-prices").innerHTML = ""; return; }
+  const lots = lotsOf(it.id);
+  $("tx-stock-hint").textContent = `현재 재고 ${fmt(stockOf(it.id))}대 · 기준단가 ${fmt(it.unitPrice)}원`;
+  $("tx-lot-hint").textContent = `단가별 재고: ${lotsText(lots)}`;
+  const prices = [...new Set([Number(it.unitPrice) || 0, ...lots.map((l) => l.price)])].filter((p) => p > 0);
+  $("lot-prices").innerHTML = prices.map((p) => `<option value="${p}">${esc(fmt(p))}원${(lots.find((l) => l.price === p) || { stock: 0 }).stock ? ` (재고 ${fmt(lots.find((l) => l.price === p).stock)}대)` : ""}</option>`).join("");
+}
+/* 입고는 품목 기준단가, 출고·조정은 재고가 있는 로트 중 기준단가 우선, 없으면 재고가 가장 많은 로트 */
+function defaultPriceFor(itemId, type) {
+  const it = state.items.get(itemId); if (!it) return "";
+  const base = Number(it.unitPrice) || 0;
+  if (type === "입고") return base || "";
+  const live = lotsOf(itemId).filter((l) => l.stock > 0);
+  if (!live.length) return base || "";
+  if (live.some((l) => l.price === base)) return base;
+  return live.sort((a, b) => b.stock - a.stock)[0].price;
 }
 function render() {
   renderSelects();
   renderTiles();
+  renderTilesValue();
   renderStock();
+  renderValue();
   renderHistory();
   renderRecent();
   renderItems();
@@ -562,9 +680,20 @@ function sheetFromRows(rows, widths) {
   if (widths) ws["!cols"] = widths.map((w) => ({ wch: w }));
   return ws;
 }
-function stockSheetRows(filtered) {
-  return stockRows(filtered).map((r) => ({ "구분": r.item.category, "품목": r.item.name, "모델·규격": r.item.model, "상태": r.item.condition, "현재재고": r.stock, "단가": Number(r.item.unitPrice) || 0, "재고금액": r.amount, "장부단가": Number(r.item.bookPrice) || "", "최근입출고일": r.last, "비고": r.item.note || "" }));
+function stockSheetRows(filtered, prefix) {
+  return stockRows(filtered, prefix || "st").map((r) => ({ "구분": r.item.category, "품목": r.item.name, "모델·규격": r.item.model, "상태": r.item.condition, "현재재고": r.stock, "입고누계": r.inQ, "출고누계": r.outQ, "기준단가": Number(r.item.unitPrice) || 0, "장부단가": Number(r.item.bookPrice) || "", "최근입출고일": r.last, "비고": r.item.note || "" }));
 }
+function valueSheetRows(filtered) {
+  const hideZero = filtered ? $("va-hide-zero").checked : false;
+  const out = [];
+  for (const r of stockRows(filtered, "va")) {
+    const lots = hideZero ? r.lots.filter((l) => l.stock !== 0) : r.lots;
+    for (const l of lots) out.push({ "구분": r.item.category, "품목": r.item.name, "모델·규격": r.item.model, "상태": r.item.condition, "단가": l.price, "입고": l.inQ, "출고": l.outQ, "조정": l.adjQ, "현재수량": l.stock, "재고금액": l.stock * l.price, "최근입출고일": l.last, "비고": r.item.note || "" });
+    if (lots.length > 1) out.push({ "구분": r.item.category, "품목": r.item.name + " (소계)", "모델·규격": "", "상태": "", "단가": r.stock ? Math.round(r.amount / r.stock) : 0, "입고": r.inQ, "출고": r.outQ, "조정": r.lots.reduce((s, l) => s + l.adjQ, 0), "현재수량": r.stock, "재고금액": r.amount, "최근입출고일": "", "비고": "평균단가" });
+  }
+  return out;
+}
+const STOCK_W = [16, 20, 22, 12, 10, 10, 10, 14, 14, 12, 40], VALUE_W = [16, 22, 22, 12, 14, 8, 8, 8, 10, 14, 12, 30];
 function txSheetRows(txns) {
   return txns.slice().sort((a, b) => a.date.localeCompare(b.date)).map((t) => { const it = state.items.get(t.itemId); return { "일자": t.date, "유형": t.type, "구분": it ? it.category : "", "품목": it ? it.name : "(삭제된 품목)", "모델·규격": it ? it.model : "", "상태": it ? it.condition : "", "수량": t.qty, "단가": Number(t.unitPrice) || 0, "금액": Math.abs(t.qty) * (Number(t.unitPrice) || 0), "거래처·매장": t.partner || "", "비고": t.note || "" }; });
 }
@@ -590,9 +719,15 @@ async function saveWorkbook(wb, filename) {
 function stamp() { return today().replace(/-/g, ""); }
 function exportStock() {
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(true), [16, 20, 22, 12, 10, 14, 14, 14, 12, 40]), "재고현황");
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(true, "st"), STOCK_W), "재고현황_수량");
   const asOf = $("st-asof").value;
-  saveWorkbook(wb, `재고현황_${asOf ? asOf.replace(/-/g, "") : stamp()}.xlsx`);
+  saveWorkbook(wb, `재고현황_수량_${asOf ? asOf.replace(/-/g, "") : stamp()}.xlsx`);
+}
+function exportValue() {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(valueSheetRows(true), VALUE_W), "재고현황_금액");
+  const asOf = $("va-asof").value;
+  saveWorkbook(wb, `재고현황_금액_${asOf ? asOf.replace(/-/g, "") : stamp()}.xlsx`);
 }
 function exportHistory() {
   const rows = historyRows(true);
@@ -612,7 +747,8 @@ function exportItems() {
 function exportAll() {
   const all = [...state.txns.values()];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(false), [16, 20, 22, 12, 10, 14, 14, 14, 12, 40]), "재고현황");
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(false, "st"), STOCK_W), "재고현황_수량");
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(valueSheetRows(false), VALUE_W), "재고현황_금액");
   XLSX.utils.book_append_sheet(wb, sheetFromRows(txSheetRows(all), [12, 8, 16, 20, 22, 12, 8, 14, 14, 18, 40]), "입출고내역");
   XLSX.utils.book_append_sheet(wb, sheetFromRows(dailySheetRows(all), [12, 8, 10, 10, 8, 14, 14]), "일자별집계");
   XLSX.utils.book_append_sheet(wb, sheetFromRows(itemSheetRows(), [16, 20, 22, 12, 14, 14, 10, 40]), "품목목록");
@@ -693,7 +829,7 @@ function fillTxForm(t) {
 function quickEntry(itemId, type) {
   resetTxForm();
   $("tx-item").value = itemId; $("tx-type").value = type;
-  const it = state.items.get(itemId); if (it) $("tx-price").value = Number(it.unitPrice) || "";
+  $("tx-price").value = defaultPriceFor(itemId, type);
   renderStockHint(); showTab("entry", true); $("tx-qty").focus();
 }
 async function submitTx(ev) {
@@ -705,10 +841,19 @@ async function submitTx(ev) {
   if (!Number.isFinite(qty) || qty === 0 || (type !== "조정" && qty < 0)) { $("tx-msg").textContent = type === "조정" ? "조정 수량은 0이 아닌 +/- 정수로 입력하세요." : "수량은 1 이상이어야 합니다."; return; }
   qty = Math.trunc(qty);
   const prev = state.editingTxn ? state.txns.get(state.editingTxn) : null;
+  const price = Number($("tx-price").value) || 0;
   if (type === "출고") {
-    let available = stockOf(itemId);
-    if (prev && prev.itemId === itemId) available -= signedQty(prev);
-    if (qty > available) { $("tx-msg").textContent = `현재 재고(${fmt(available)}대)보다 많이 출고할 수 없습니다.`; return; }
+    // 출고는 입력한 단가의 로트에서만 차감한다 (단가가 다른 재고는 금액 계산이 달라지므로)
+    const lots = lotsOf(itemId);
+    const lot = lots.find((l) => l.price === price);
+    let available = lot ? lot.stock : 0;
+    if (prev && prev.itemId === itemId && (Number(prev.unitPrice) || 0) === price) available -= signedQty(prev);
+    if (qty > available) {
+      $("tx-msg").textContent = available > 0
+        ? `단가 ${fmt(price)}원 재고(${fmt(available)}대)보다 많이 출고할 수 없습니다.`
+        : `단가 ${fmt(price)}원의 재고가 없습니다. 단가별 재고: ${lotsText(lots)} — 단가 칸에서 출고할 재고의 단가를 고르세요.`;
+      return;
+    }
   }
   const t = { id: prev ? prev.id : newId("t_"), date, type, itemId, qty, unitPrice: Number($("tx-price").value) || 0, partner: $("tx-partner").value.trim(), note: $("tx-note").value.trim(), createdAt: prev?.createdAt || new Date().toISOString(), updatedAt: prev ? new Date().toISOString() : undefined };
   if (t.updatedAt === undefined) delete t.updatedAt;
@@ -735,7 +880,7 @@ function setRange(kind) {
 }
 
 /* ===== 화면 상태 보존 (재게시 시 입력값 유지) ===== */
-const HOT_FIELDS = ["st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero", "hi-from", "hi-to", "hi-item", "hi-type", "hi-q", "tx-date", "tx-type", "tx-item", "tx-qty", "tx-price", "tx-partner", "tx-note", "it-q"];
+const HOT_FIELDS = ["st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero", "va-asof", "va-cat", "va-cond", "va-q", "va-hide-zero", "hi-from", "hi-to", "hi-item", "hi-type", "hi-q", "tx-date", "tx-type", "tx-item", "tx-qty", "tx-price", "tx-partner", "tx-note", "it-q"];
 function uiState() {
   const f = {}; for (const id of HOT_FIELDS) { const el = $(id); f[id] = el.type === "checkbox" ? el.checked : el.value; }
   return { tab: state.tab, editingTxn: state.editingTxn, fields: f };
@@ -752,12 +897,15 @@ function bind() {
   $("tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab, true); });
   addEventListener("hashchange", () => showTab(location.hash.slice(1), false));
   for (const id of ["st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero"]) $(id).addEventListener("input", renderStock);
+  for (const id of ["va-asof", "va-cat", "va-cond", "va-q", "va-hide-zero"]) $(id).addEventListener("input", renderValue);
+  $("btn-export-value").addEventListener("click", exportValue);
+  $("tx-type").addEventListener("change", () => { if (!state.editingTxn && $("tx-item").value) $("tx-price").value = defaultPriceFor($("tx-item").value, $("tx-type").value); });
   for (const id of ["hi-from", "hi-to", "hi-item", "hi-type", "hi-q"]) $(id).addEventListener("input", renderHistory);
   $("it-q").addEventListener("input", renderItems);
   document.querySelectorAll("[data-range]").forEach((b) => b.addEventListener("click", () => setRange(b.dataset.range)));
   $("tx-form").addEventListener("submit", submitTx);
   $("tx-cancel").addEventListener("click", resetTxForm);
-  $("tx-item").addEventListener("change", () => { const it = state.items.get($("tx-item").value); if (it && !state.editingTxn) $("tx-price").value = Number(it.unitPrice) || ""; renderStockHint(); });
+  $("tx-item").addEventListener("change", () => { if ($("tx-item").value && !state.editingTxn) $("tx-price").value = defaultPriceFor($("tx-item").value, $("tx-type").value); renderStockHint(); });
   $("btn-add-item").addEventListener("click", () => openItemForm(null));
   $("btn-export-all").addEventListener("click", exportAll);
   $("btn-export-stock").addEventListener("click", exportStock);
