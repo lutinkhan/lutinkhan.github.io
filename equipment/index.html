@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>바나다 장비 재고 관리</title>
+<meta name="claude:search" content="커피머신, 제빙기, 키오스크 같은 매장 장비의 품목과 현재 재고, 입고·출고 내역을 관리하는 재고 관리 페이지입니다. 일자별·품목별로 입출고를 조회하고, 품목을 등록·수정하며, 재고현황과 입출고 내역을 엑셀 파일로 내려받습니다. 상단 탭으로 재고현황, 입출고 내역, 입출고 등록, 품목 관리를 오갑니다. 장비 대장, 자산 입출고 장부, 재고 관리 프로그램이라고도 부릅니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
+<style>
+:root {
+  /* 레이아웃: 상단 헤더 + 탭, 본문은 요약 카드 → 조회조건 → 표 순서. 톤은 장부처럼 차분한 잉크색에 바나다 오렌지 포인트. */
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f8f9fb;
+  --ink: #1c2430;
+  --muted: #6b7482;
+  --line: #dde2e8;
+  --accent: #e8711a;
+  --accent-ink: #ffffff;
+  --in: #1f7a4d;
+  --in-bg: #e6f4ec;
+  --out: #b43c2a;
+  --out-bg: #fbe9e5;
+  --adj: #4d56b8;
+  --adj-bg: #e9ebfa;
+  --warn-bg: #fff4e5;
+  --warn-ink: #8a4b00;
+  --font-body: "Pretendard", "Pretendard Variable", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --font-display: var(--font-body);
+  --radius: 10px;
+  --shadow: 0 1px 2px rgba(20, 30, 40, 0.06), 0 4px 14px rgba(20, 30, 40, 0.05);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15191f; --surface: #1d232b; --surface-2: #232a33; --ink: #e8ebef; --muted: #9aa3ae; --line: #313a45;
+    --accent: #f08a3a; --accent-ink: #1a1308;
+    --in: #5ccf8f; --in-bg: #19352a; --out: #f0836f; --out-bg: #3d231f; --adj: #9ea6f5; --adj-bg: #262a48;
+    --warn-bg: #3a2c15; --warn-ink: #f3c98a;
+    --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 4px 14px rgba(0,0,0,0.25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15191f; --surface: #1d232b; --surface-2: #232a33; --ink: #e8ebef; --muted: #9aa3ae; --line: #313a45;
+  --accent: #f08a3a; --accent-ink: #1a1308;
+  --in: #5ccf8f; --in-bg: #19352a; --out: #f0836f; --out-bg: #3d231f; --adj: #9ea6f5; --adj-bg: #262a48;
+  --warn-bg: #3a2c15; --warn-ink: #f3c98a;
+  --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 4px 14px rgba(0,0,0,0.25);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.5; }
+button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3 { margin: 0; text-wrap: balance; font-family: var(--font-display); }
+h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 16px; font-weight: 700; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* 헤더 */
+.topbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 14px 20px 0; display: flex; flex-direction: column; gap: 12px; }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 800; font-size: 15px; letter-spacing: 0.02em; }
+.brand small { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+.status { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.status.ok::before { background: var(--in); }
+.status.warn::before { background: var(--accent); }
+.status.err::before { background: var(--out); }
+.tabs { display: flex; gap: 2px; overflow-x: auto; }
+.tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; color: var(--muted); font-weight: 600; cursor: pointer; white-space: nowrap; border-radius: 6px 6px 0 0; }
+.tab:hover { color: var(--ink); background: var(--surface-2); }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 본문 */
+main { max-width: 1240px; margin: 0 auto; padding: 20px 20px 60px; display: flex; flex-direction: column; gap: 18px; }
+.view[hidden] { display: none; }
+.view { display: flex; flex-direction: column; gap: 18px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.card-head .hint { color: var(--muted); font-size: 12px; }
+.card-body { padding: 16px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
+.tile .label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.tile .value { font-size: 22px; font-weight: 700; margin-top: 4px; letter-spacing: -0.01em; }
+.tile .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.tile.in .value { color: var(--in); }
+.tile.out .value { color: var(--out); }
+
+/* 조회조건 */
+.filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.field input, .field select, .field textarea { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 7px 10px; min-height: 36px; min-width: 0; }
+.field textarea { resize: vertical; min-height: 64px; }
+.field.grow { flex: 1 1 200px; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer; color: var(--ink); }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.check { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 13px; }
+
+/* 버튼 */
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(0.95); }
+.btn.danger { color: var(--out); }
+.btn.sm { padding: 4px 9px; font-size: 12px; font-weight: 500; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* 표 */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--surface-2); position: sticky; top: 0; }
+td.r, th.r { text-align: right; }
+td.wrap { white-space: normal; min-width: 180px; max-width: 360px; }
+tbody tr:hover { background: var(--surface-2); }
+tfoot td { font-weight: 700; background: var(--surface-2); }
+.empty { padding: 36px 16px; text-align: center; color: var(--muted); }
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.pill.in { background: var(--in-bg); color: var(--in); }
+.pill.out { background: var(--out-bg); color: var(--out); }
+.pill.adj { background: var(--adj-bg); color: var(--adj); }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+.stock-zero { color: var(--muted); }
+.stock-neg { color: var(--out); font-weight: 700; }
+.muted { color: var(--muted); }
+.row-actions { display: flex; gap: 4px; }
+
+/* 등록 폼 */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 14px; }
+.form-grid .span2 { grid-column: span 2; }
+.notice { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.stock-hint { font-size: 12px; color: var(--muted); min-height: 18px; }
+
+/* 모달 */
+.modal-back { position: fixed; inset: 0; background: rgba(10, 14, 20, 0.45); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+.modal-back.open { display: flex; }
+.modal { background: var(--surface); border-radius: 12px; width: min(640px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 20px 50px rgba(0,0,0,0.3); border: 1px solid var(--line); }
+.modal-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+.modal-body { padding: 18px; }
+.modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+.icon-btn { border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--muted); padding: 4px 8px; }
+
+/* 토스트 */
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 13px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 60; max-width: 90vw; }
+.toast.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+@media (max-width: 640px) {
+  .topbar-inner, main { padding-left: 16px; padding-right: 16px; }
+  .form-grid .span2 { grid-column: span 1; }
+  .card-head { align-items: flex-start; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="title-row">
+      <div class="brand">
+        <div class="brand-mark">VA</div>
+        <div>
+          <h1>바나다 장비 재고 관리</h1>
+          <small>품목 · 현재재고 · 입출고 장부</small>
+        </div>
+      </div>
+      <div class="btn-row">
+        <span class="status" id="status">불러오는 중</span>
+        <button class="btn primary" id="btn-export-all" type="button">전체 엑셀 다운로드</button>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist" id="tabs">
+      <button class="tab" role="tab" data-tab="stock" type="button">재고현황</button>
+      <button class="tab" role="tab" data-tab="history" type="button">입출고 내역</button>
+      <button class="tab" role="tab" data-tab="entry" type="button">입출고 등록</button>
+      <button class="tab" role="tab" data-tab="items" type="button">품목 관리</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="notice" id="readonly-notice" hidden>보기 전용 권한입니다. 조회와 엑셀 다운로드는 가능하지만 등록·수정은 저장되지 않습니다.</div>
+
+  <!-- 재고현황 -->
+  <section class="view" id="view-stock" hidden>
+    <div class="tiles" id="tiles"></div>
+    <div class="card">
+      <div class="filters">
+        <div class="field"><label for="st-asof">기준일</label><input type="date" id="st-asof"></div>
+        <div class="field"><label for="st-cat">구분</label><select id="st-cat"><option value="">전체</option></select></div>
+        <div class="field"><label for="st-cond">상태</label><select id="st-cond"><option value="">전체</option></select></div>
+        <div class="field grow"><label for="st-q">품목 검색</label><input type="search" id="st-q" placeholder="품목명, 모델, 비고"></div>
+        <label class="check"><input type="checkbox" id="st-hide-zero"> 재고 0 숨기기</label>
+        <button class="btn" id="btn-export-stock" type="button">재고현황 엑셀</button>
+      </div>
+      <div class="table-wrap" id="stock-table"></div>
+    </div>
+  </section>
+
+  <!-- 입출고 내역 -->
+  <section class="view" id="view-history" hidden>
+    <div class="card">
+      <div class="filters">
+        <div class="field"><label for="hi-from">시작일</label><input type="date" id="hi-from"></div>
+        <div class="field"><label for="hi-to">종료일</label><input type="date" id="hi-to"></div>
+        <div class="field"><label>기간 선택</label>
+          <div class="quick">
+            <button class="chip" type="button" data-range="month">이번 달</button>
+            <button class="chip" type="button" data-range="prev">지난 달</button>
+            <button class="chip" type="button" data-range="year">올해</button>
+            <button class="chip" type="button" data-range="all">전체</button>
+          </div>
+        </div>
+        <div class="field"><label for="hi-item">품목</label><select id="hi-item"><option value="">전체 품목</option></select></div>
+        <div class="field"><label for="hi-type">유형</label><select id="hi-type"><option value="">전체</option><option>입고</option><option>출고</option><option>조정</option></select></div>
+        <div class="field grow"><label for="hi-q">거래처·비고 검색</label><input type="search" id="hi-q" placeholder="매장명, 업체, 메모"></div>
+        <button class="btn" id="btn-export-history" type="button">조회결과 엑셀</button>
+      </div>
+      <div class="card-head">
+        <h2>입출고 내역</h2>
+        <span class="hint" id="hi-summary"></span>
+      </div>
+      <div class="table-wrap" id="history-table"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>일자별 집계</h2><span class="hint">위 조회조건이 그대로 적용됩니다</span></div>
+      <div class="table-wrap" id="daily-table"></div>
+    </div>
+  </section>
+
+  <!-- 입출고 등록 -->
+  <section class="view" id="view-entry" hidden>
+    <div class="card">
+      <div class="card-head"><h2 id="entry-title">입출고 등록</h2><span class="hint">출고는 현재 재고 범위 안에서만 등록됩니다</span></div>
+      <div class="card-body">
+        <form id="tx-form" autocomplete="off">
+          <div class="form-grid">
+            <div class="field"><label for="tx-date">일자</label><input type="date" id="tx-date" required></div>
+            <div class="field"><label for="tx-type">유형</label>
+              <select id="tx-type"><option>입고</option><option>출고</option><option>조정</option></select></div>
+            <div class="field span2"><label for="tx-item">품목</label><select id="tx-item" required></select>
+              <div class="stock-hint" id="tx-stock-hint"></div></div>
+            <div class="field"><label for="tx-qty">수량</label><input type="number" id="tx-qty" step="1" required placeholder="조정은 +/- 입력"></div>
+            <div class="field"><label for="tx-price">단가 (원)</label><input type="number" id="tx-price" step="1" min="0" placeholder="품목 단가 자동 입력"></div>
+            <div class="field span2"><label for="tx-partner">거래처 · 매장</label><input type="text" id="tx-partner" placeholder="예: 업체명, 매장명"></div>
+            <div class="field span2"><label for="tx-note">비고</label><input type="text" id="tx-note" placeholder="점검 필요, 계약 근거 등"></div>
+          </div>
+          <div class="btn-row" style="margin-top:16px">
+            <button class="btn primary" type="submit" id="tx-submit">등록</button>
+            <button class="btn" type="button" id="tx-cancel" hidden>수정 취소</button>
+            <span class="muted" id="tx-msg"></span>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>최근 등록 10건</h2></div>
+      <div class="table-wrap" id="recent-table"></div>
+    </div>
+  </section>
+
+  <!-- 품목 관리 -->
+  <section class="view" id="view-items" hidden>
+    <div class="card">
+      <div class="filters">
+        <div class="field grow"><label for="it-q">품목 검색</label><input type="search" id="it-q" placeholder="품목명, 구분, 모델"></div>
+        <button class="btn" id="btn-export-items" type="button">품목목록 엑셀</button>
+        <button class="btn primary" id="btn-add-item" type="button">+ 품목 추가</button>
+      </div>
+      <div class="table-wrap" id="items-table"></div>
+    </div>
+  </section>
+</main>
+
+<!-- 모달 -->
+<div class="modal-back" id="modal-back" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal">
+    <div class="modal-head"><h2 id="modal-title"></h2><button class="icon-btn" id="modal-close" type="button" aria-label="닫기">×</button></div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="seed.js"></script>
+<script>
+/* ===== 초기 데이터 =====
+   실제 장비 목록은 같은 폴더의 seed.js(window.VANADA_SEED)에 두고 공개 사이트에는 올리지 않는다.
+   공유 데이터(db) 모드에서는 쓰지 않고, 로컬(파일로 열었을 때) 모드에서 저장된 데이터가 없을 때만 사용한다. */
+const SEED = (window.VANADA_SEED && window.VANADA_SEED.items) ? window.VANADA_SEED : { items: [], txns: [] };
+const CONDITIONS = ["신품", "미사용 개봉품", "중고 A", "중고 B", "중고 C", "중고"];
+const TABS = ["stock", "history", "entry", "items"];
+const LS_KEY = "vanada_equip_v1";
+
+/* ===== 상태 ===== */
+const state = {
+  mode: "loading",          // loading | db | local
+  canWrite: true,
+  items: new Map(),
+  txns: new Map(),
+  tab: "stock",
+  editingTxn: null
+};
+let db = null, downloads = null, loadTimer = null;
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n) => Number(n || 0).toLocaleString("ko-KR");
+const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+const newId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const itemLabel = (it) => it ? [it.name, it.model && it.model !== it.name ? it.model : "", it.condition].filter(Boolean).join(" · ") : "(삭제된 품목)";
+const signedQty = (t) => t.type === "입고" ? t.qty : t.type === "출고" ? -t.qty : t.qty;
+
+function setStatus(text, cls) { const el = $("status"); el.textContent = text; el.className = "status" + (cls ? " " + cls : ""); }
+let toastTimer;
+function toast(msg) { const el = $("toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600); }
+
+/* ===== 저장소 ===== */
+function saveLocal() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify({ items: [...state.items.values()], txns: [...state.txns.values()] })); } catch (e) { /* 저장 불가 환경 */ }
+}
+function loadLocal(allowSeed) {
+  let data = null;
+  try { const raw = localStorage.getItem(LS_KEY); if (raw) data = JSON.parse(raw); } catch (e) { data = null; }
+  if (!data && allowSeed) data = SEED;
+  state.items = new Map((data?.items || []).map((x) => [x.id, x]));
+  state.txns = new Map((data?.txns || []).map((x) => [x.id, x]));
+}
+function handleWriteError(e) {
+  const code = e && e.code;
+  if (code === "invalid_argument") { state.canWrite = false; $("readonly-notice").hidden = false; toast("보기 전용 권한이라 저장할 수 없습니다."); }
+  else if (code === "quota_exceeded") toast("저장 공간이 가득 찼습니다. 오래된 내역을 삭제한 뒤 다시 시도하세요.");
+  else toast("저장하지 못했습니다. 잠시 후 다시 시도하세요." + (e && e.message ? " (" + e.message + ")" : ""));
+}
+async function putItem(item) {
+  if (state.mode === "db") { await db.doc("items/" + item.id).set(item); }
+  else { state.items.set(item.id, item); saveLocal(); render(); }
+}
+async function removeItem(id) {
+  if (state.mode === "db") { await db.doc("items/" + id).delete(); }
+  else { state.items.delete(id); saveLocal(); render(); }
+}
+async function putTxn(t) {
+  if (state.mode === "db") { await db.doc("txns/" + t.id).set(t); }
+  else { state.txns.set(t.id, t); saveLocal(); render(); }
+}
+async function removeTxn(id) {
+  if (state.mode === "db") { await db.doc("txns/" + id).delete(); }
+  else { state.txns.delete(id); saveLocal(); render(); }
+}
+
+function subscribeDb() {
+  let okItems = false, okTxns = false;
+  const settle = () => { if (okItems && okTxns) { clearTimeout(loadTimer); setStatus("공유 데이터 연결됨", "ok"); } };
+  const fail = (e) => { clearTimeout(loadTimer); setStatus("데이터를 불러오지 못했습니다 (" + (e && e.code || "오류") + ")", "err"); };
+  db.collection("items").onSnapshot((snap) => {
+    state.items = new Map(snap.docs.map((d) => [d.id, d.data()]));
+    if (!snap.metadata.fromCache) { okItems = true; settle(); }
+    render();
+  }, fail);
+  db.collection("txns").onSnapshot((snap) => {
+    state.txns = new Map(snap.docs.map((d) => [d.id, d.data()]));
+    if (!snap.metadata.fromCache) { okTxns = true; settle(); }
+    render();
+  }, fail);
+}
+
+/* ===== 계산 ===== */
+function stockOf(itemId, asOf) {
+  let s = 0;
+  for (const t of state.txns.values()) {
+    if (t.itemId !== itemId) continue;
+    if (asOf && t.date > asOf) continue;
+    s += signedQty(t);
+  }
+  return s;
+}
+function lastMoveDate(itemId) {
+  let d = "";
+  for (const t of state.txns.values()) if (t.itemId === itemId && t.date > d) d = t.date;
+  return d;
+}
+function sortedItems() {
+  return [...state.items.values()].sort((a, b) => (a.category || "").localeCompare(b.category || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko") || (a.condition || "").localeCompare(b.condition || "", "ko"));
+}
+function stockRows(filtered) {
+  const asOf = $("st-asof").value || "";
+  const cat = $("st-cat").value, cond = $("st-cond").value, q = $("st-q").value.trim().toLowerCase(), hideZero = $("st-hide-zero").checked;
+  return sortedItems().map((it) => {
+    const stock = stockOf(it.id, asOf || null);
+    return { item: it, stock, amount: stock * (Number(it.unitPrice) || 0), last: lastMoveDate(it.id) };
+  }).filter((r) => {
+    if (!filtered) return true;
+    if (cat && r.item.category !== cat) return false;
+    if (cond && r.item.condition !== cond) return false;
+    if (hideZero && r.stock === 0) return false;
+    if (q && ![r.item.name, r.item.model, r.item.note, r.item.category].join(" ").toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+function historyRows(filtered) {
+  const from = $("hi-from").value, to = $("hi-to").value, itemId = $("hi-item").value, type = $("hi-type").value, q = $("hi-q").value.trim().toLowerCase();
+  return [...state.txns.values()].filter((t) => {
+    if (!filtered) return true;
+    if (from && t.date < from) return false;
+    if (to && t.date > to) return false;
+    if (itemId && t.itemId !== itemId) return false;
+    if (type && t.type !== type) return false;
+    if (q) { const it = state.items.get(t.itemId); if (![t.partner, t.note, it && it.name, it && it.model].join(" ").toLowerCase().includes(q)) return false; }
+    return true;
+  }).sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+}
+function dailyRows(txns) {
+  const map = new Map();
+  for (const t of txns) {
+    const r = map.get(t.date) || { date: t.date, inQty: 0, outQty: 0, adjQty: 0, inAmt: 0, outAmt: 0, count: 0 };
+    const amt = Math.abs(t.qty) * (Number(t.unitPrice) || 0);
+    if (t.type === "입고") { r.inQty += t.qty; r.inAmt += amt; }
+    else if (t.type === "출고") { r.outQty += t.qty; r.outAmt += amt; }
+    else r.adjQty += t.qty;
+    r.count++;
+    map.set(t.date, r);
+  }
+  return [...map.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/* ===== 렌더 ===== */
+function fillSelect(sel, options, keepValue, placeholder) {
+  const prev = keepValue ? sel.value : "";
+  const html = (placeholder ? `<option value="">${esc(placeholder)}</option>` : "") + options.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+  if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+  if (keepValue && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+function renderSelects() {
+  const items = sortedItems();
+  const cats = [...new Set(items.map((i) => i.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+  const conds = [...new Set(items.map((i) => i.condition).filter(Boolean))];
+  fillSelect($("st-cat"), cats.map((c) => ({ value: c, label: c })), true, "전체");
+  fillSelect($("st-cond"), conds.map((c) => ({ value: c, label: c })), true, "전체");
+  const itemOpts = items.map((i) => ({ value: i.id, label: itemLabel(i) }));
+  fillSelect($("hi-item"), itemOpts, true, "전체 품목");
+  fillSelect($("tx-item"), itemOpts.map((o) => ({ value: o.value, label: o.label + "  (재고 " + stockOf(o.value) + ")" })), true, items.length ? "품목을 선택하세요" : "등록된 품목이 없습니다");
+}
+function renderTiles() {
+  const rows = stockRows(false);
+  const totalQty = rows.reduce((s, r) => s + r.stock, 0);
+  const totalAmt = rows.reduce((s, r) => s + r.amount, 0);
+  const ym = today().slice(0, 7);
+  let inQ = 0, outQ = 0;
+  for (const t of state.txns.values()) { if (t.date.startsWith(ym)) { if (t.type === "입고") inQ += t.qty; else if (t.type === "출고") outQ += t.qty; } }
+  $("tiles").innerHTML = `
+    <div class="tile"><div class="label">등록 품목</div><div class="value num">${fmt(rows.length)}<span class="muted" style="font-size:14px"> 종</span></div><div class="sub">재고 보유 ${fmt(rows.filter((r) => r.stock > 0).length)}종</div></div>
+    <div class="tile"><div class="label">현재 총 재고</div><div class="value num">${fmt(totalQty)}<span class="muted" style="font-size:14px"> 대</span></div><div class="sub">기준일 오늘</div></div>
+    <div class="tile"><div class="label">재고 금액 (단가 기준)</div><div class="value num">${fmt(totalAmt)}<span class="muted" style="font-size:14px"> 원</span></div><div class="sub">수량 × 단가 합계</div></div>
+    <div class="tile in"><div class="label">이번 달 입고</div><div class="value num">${fmt(inQ)}<span class="muted" style="font-size:14px"> 대</span></div><div class="sub">${esc(ym)}</div></div>
+    <div class="tile out"><div class="label">이번 달 출고</div><div class="value num">${fmt(outQ)}<span class="muted" style="font-size:14px"> 대</span></div><div class="sub">${esc(ym)}</div></div>`;
+}
+function stockClass(n) { return n < 0 ? "stock-neg" : n === 0 ? "stock-zero" : ""; }
+function renderStock() {
+  const rows = stockRows(true);
+  if (!rows.length) { $("stock-table").innerHTML = `<div class="empty">${state.items.size ? "조회조건에 맞는 품목이 없습니다." : "등록된 품목이 없습니다. 품목 관리에서 추가하세요."}</div>`; return; }
+  const tq = rows.reduce((s, r) => s + r.stock, 0), ta = rows.reduce((s, r) => s + r.amount, 0);
+  $("stock-table").innerHTML = `<table>
+    <thead><tr><th>구분</th><th>품목</th><th>모델 · 규격</th><th>상태</th><th class="r">현재재고</th><th class="r">단가</th><th class="r">재고금액</th><th>최근 입출고</th><th>비고</th><th></th></tr></thead>
+    <tbody>${rows.map((r) => `<tr>
+      <td><span class="tag">${esc(r.item.category)}</span></td>
+      <td><strong>${esc(r.item.name)}</strong></td>
+      <td class="muted">${esc(r.item.model)}</td>
+      <td>${esc(r.item.condition)}</td>
+      <td class="r num ${stockClass(r.stock)}">${fmt(r.stock)}</td>
+      <td class="r num">${fmt(r.item.unitPrice)}</td>
+      <td class="r num">${fmt(r.amount)}</td>
+      <td class="num muted">${esc(r.last || "-")}</td>
+      <td class="wrap muted">${esc(r.item.note)}</td>
+      <td><div class="row-actions"><button class="btn sm" type="button" data-act="quick-in" data-id="${esc(r.item.id)}">입고</button><button class="btn sm" type="button" data-act="quick-out" data-id="${esc(r.item.id)}">출고</button></div></td>
+    </tr>`).join("")}</tbody>
+    <tfoot><tr><td colspan="4">합계 (${fmt(rows.length)}종)</td><td class="r num">${fmt(tq)}</td><td></td><td class="r num">${fmt(ta)}</td><td colspan="3"></td></tr></tfoot>
+  </table>`;
+}
+function txRowHtml(t, withActions) {
+  const it = state.items.get(t.itemId);
+  const cls = t.type === "입고" ? "in" : t.type === "출고" ? "out" : "adj";
+  const amt = Math.abs(t.qty) * (Number(t.unitPrice) || 0);
+  return `<tr>
+    <td class="num">${esc(t.date)}</td>
+    <td><span class="pill ${cls}">${esc(t.type)}</span></td>
+    <td><strong>${esc(it ? it.name : "(삭제된 품목)")}</strong><span class="muted"> ${esc(it ? [it.model, it.condition].filter(Boolean).join(" · ") : "")}</span></td>
+    <td class="r num">${t.type === "조정" && t.qty > 0 ? "+" : ""}${fmt(t.qty)}</td>
+    <td class="r num">${fmt(t.unitPrice)}</td>
+    <td class="r num">${fmt(amt)}</td>
+    <td>${esc(t.partner)}</td>
+    <td class="wrap muted">${esc(t.note)}</td>
+    ${withActions ? `<td><div class="row-actions"><button class="btn sm" type="button" data-act="edit-tx" data-id="${esc(t.id)}">수정</button><button class="btn sm danger" type="button" data-act="del-tx" data-id="${esc(t.id)}">삭제</button></div></td>` : ""}
+  </tr>`;
+}
+const TX_HEAD = `<thead><tr><th>일자</th><th>유형</th><th>품목</th><th class="r">수량</th><th class="r">단가</th><th class="r">금액</th><th>거래처 · 매장</th><th>비고</th><th></th></tr></thead>`;
+function renderHistory() {
+  const rows = historyRows(true);
+  const inQ = rows.filter((t) => t.type === "입고").reduce((s, t) => s + t.qty, 0);
+  const outQ = rows.filter((t) => t.type === "출고").reduce((s, t) => s + t.qty, 0);
+  $("hi-summary").textContent = `${fmt(rows.length)}건 · 입고 ${fmt(inQ)}대 · 출고 ${fmt(outQ)}대`;
+  $("history-table").innerHTML = rows.length ? `<table>${TX_HEAD}<tbody>${rows.map((t) => txRowHtml(t, true)).join("")}</tbody></table>` : `<div class="empty">조회조건에 맞는 입출고 내역이 없습니다.</div>`;
+  const daily = dailyRows(rows);
+  $("daily-table").innerHTML = daily.length ? `<table>
+    <thead><tr><th>일자</th><th class="r">건수</th><th class="r">입고 수량</th><th class="r">출고 수량</th><th class="r">조정</th><th class="r">입고 금액</th><th class="r">출고 금액</th></tr></thead>
+    <tbody>${daily.map((d) => `<tr><td class="num">${esc(d.date)}</td><td class="r num">${fmt(d.count)}</td><td class="r num">${fmt(d.inQty)}</td><td class="r num">${fmt(d.outQty)}</td><td class="r num">${d.adjQty > 0 ? "+" : ""}${fmt(d.adjQty)}</td><td class="r num">${fmt(d.inAmt)}</td><td class="r num">${fmt(d.outAmt)}</td></tr>`).join("")}</tbody>
+    <tfoot><tr><td>합계</td><td class="r num">${fmt(rows.length)}</td><td class="r num">${fmt(inQ)}</td><td class="r num">${fmt(outQ)}</td><td class="r num">${fmt(daily.reduce((s, d) => s + d.adjQty, 0))}</td><td class="r num">${fmt(daily.reduce((s, d) => s + d.inAmt, 0))}</td><td class="r num">${fmt(daily.reduce((s, d) => s + d.outAmt, 0))}</td></tr></tfoot>
+  </table>` : `<div class="empty">집계할 내역이 없습니다.</div>`;
+}
+function renderRecent() {
+  const rows = [...state.txns.values()].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")) || b.date.localeCompare(a.date)).slice(0, 10);
+  $("recent-table").innerHTML = rows.length ? `<table>${TX_HEAD}<tbody>${rows.map((t) => txRowHtml(t, true)).join("")}</tbody></table>` : `<div class="empty">아직 등록된 내역이 없습니다.</div>`;
+}
+function renderItems() {
+  const q = $("it-q").value.trim().toLowerCase();
+  const rows = sortedItems().filter((it) => !q || [it.name, it.category, it.model, it.condition, it.note].join(" ").toLowerCase().includes(q));
+  $("items-table").innerHTML = rows.length ? `<table>
+    <thead><tr><th>구분</th><th>품목</th><th>모델 · 규격</th><th>상태</th><th class="r">단가</th><th class="r">장부단가</th><th class="r">현재재고</th><th class="r">내역</th><th>비고</th><th></th></tr></thead>
+    <tbody>${rows.map((it) => { const st = stockOf(it.id); const cnt = [...state.txns.values()].filter((t) => t.itemId === it.id).length; return `<tr>
+      <td><span class="tag">${esc(it.category)}</span></td><td><strong>${esc(it.name)}</strong></td><td class="muted">${esc(it.model)}</td><td>${esc(it.condition)}</td>
+      <td class="r num">${fmt(it.unitPrice)}</td><td class="r num muted">${it.bookPrice ? fmt(it.bookPrice) : "-"}</td>
+      <td class="r num ${stockClass(st)}">${fmt(st)}</td><td class="r num muted">${fmt(cnt)}건</td><td class="wrap muted">${esc(it.note)}</td>
+      <td><div class="row-actions"><button class="btn sm" type="button" data-act="edit-item" data-id="${esc(it.id)}">수정</button><button class="btn sm danger" type="button" data-act="del-item" data-id="${esc(it.id)}">삭제</button></div></td></tr>`; }).join("")}</tbody>
+  </table>` : `<div class="empty">${state.items.size ? "검색 결과가 없습니다." : "등록된 품목이 없습니다. 오른쪽 위 ‘품목 추가’를 누르세요."}</div>`;
+}
+function renderStockHint() {
+  const it = state.items.get($("tx-item").value);
+  $("tx-stock-hint").textContent = it ? `현재 재고 ${fmt(stockOf(it.id))}대 · 품목 단가 ${fmt(it.unitPrice)}원` : "";
+}
+function render() {
+  renderSelects();
+  renderTiles();
+  renderStock();
+  renderHistory();
+  renderRecent();
+  renderItems();
+  renderStockHint();
+}
+
+/* ===== 탭 ===== */
+function showTab(name, pushHash) {
+  if (!TABS.includes(name)) name = "stock";
+  state.tab = name;
+  for (const b of document.querySelectorAll(".tab")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+  for (const t of TABS) $("view-" + t).hidden = t !== name;
+  if (pushHash && location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+}
+
+/* ===== 엑셀 ===== */
+function sheetFromRows(rows, widths) {
+  const ws = XLSX.utils.json_to_sheet(rows);
+  if (widths) ws["!cols"] = widths.map((w) => ({ wch: w }));
+  return ws;
+}
+function stockSheetRows(filtered) {
+  return stockRows(filtered).map((r) => ({ "구분": r.item.category, "품목": r.item.name, "모델·규격": r.item.model, "상태": r.item.condition, "현재재고": r.stock, "단가": Number(r.item.unitPrice) || 0, "재고금액": r.amount, "장부단가": Number(r.item.bookPrice) || "", "최근입출고일": r.last, "비고": r.item.note || "" }));
+}
+function txSheetRows(txns) {
+  return txns.slice().sort((a, b) => a.date.localeCompare(b.date)).map((t) => { const it = state.items.get(t.itemId); return { "일자": t.date, "유형": t.type, "구분": it ? it.category : "", "품목": it ? it.name : "(삭제된 품목)", "모델·규격": it ? it.model : "", "상태": it ? it.condition : "", "수량": t.qty, "단가": Number(t.unitPrice) || 0, "금액": Math.abs(t.qty) * (Number(t.unitPrice) || 0), "거래처·매장": t.partner || "", "비고": t.note || "" }; });
+}
+function dailySheetRows(txns) {
+  return dailyRows(txns).reverse().map((d) => ({ "일자": d.date, "건수": d.count, "입고수량": d.inQty, "출고수량": d.outQty, "조정": d.adjQty, "입고금액": d.inAmt, "출고금액": d.outAmt }));
+}
+function itemSheetRows() {
+  return sortedItems().map((it) => ({ "구분": it.category, "품목": it.name, "모델·규격": it.model, "상태": it.condition, "단가": Number(it.unitPrice) || 0, "장부단가": Number(it.bookPrice) || "", "현재재고": stockOf(it.id), "비고": it.note || "" }));
+}
+async function saveWorkbook(wb, filename) {
+  const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  if (window.claude && typeof window.claude.use === "function") {
+    if (!downloads) { toast("이 화면에서는 파일 저장이 허용되지 않습니다. claude.ai에서 로그인한 상태로 열어 주세요."); return; }
+    try { await downloads.save({ filename, data: new Blob([buf]) }); toast("저장했습니다: " + filename); }
+    catch (e) { if (e && e.code === "declined") return; toast("저장하지 못했습니다" + (e && e.message ? ": " + e.message : "")); }
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+function stamp() { return today().replace(/-/g, ""); }
+function exportStock() {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(true), [16, 20, 22, 12, 10, 14, 14, 14, 12, 40]), "재고현황");
+  const asOf = $("st-asof").value;
+  saveWorkbook(wb, `재고현황_${asOf ? asOf.replace(/-/g, "") : stamp()}.xlsx`);
+}
+function exportHistory() {
+  const rows = historyRows(true);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(txSheetRows(rows), [12, 8, 16, 20, 22, 12, 8, 14, 14, 18, 40]), "입출고내역");
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(dailySheetRows(rows), [12, 8, 10, 10, 8, 14, 14]), "일자별집계");
+  const from = $("hi-from").value, to = $("hi-to").value;
+  const it = state.items.get($("hi-item").value);
+  const parts = ["입출고내역", from || to ? `${(from || "").replace(/-/g, "") || "처음"}-${(to || "").replace(/-/g, "") || stamp()}` : "전체", it ? it.name : ""].filter(Boolean);
+  saveWorkbook(wb, parts.join("_") + ".xlsx");
+}
+function exportItems() {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(itemSheetRows(), [16, 20, 22, 12, 14, 14, 10, 40]), "품목목록");
+  saveWorkbook(wb, `품목목록_${stamp()}.xlsx`);
+}
+function exportAll() {
+  const all = [...state.txns.values()];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(stockSheetRows(false), [16, 20, 22, 12, 10, 14, 14, 14, 12, 40]), "재고현황");
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(txSheetRows(all), [12, 8, 16, 20, 22, 12, 8, 14, 14, 18, 40]), "입출고내역");
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(dailySheetRows(all), [12, 8, 10, 10, 8, 14, 14]), "일자별집계");
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(itemSheetRows(), [16, 20, 22, 12, 14, 14, 10, 40]), "품목목록");
+  saveWorkbook(wb, `장비재고_전체_${stamp()}.xlsx`);
+}
+
+/* ===== 모달 ===== */
+let modalSubmit = null;
+function openModal(title, bodyHtml, buttons) {
+  $("modal-title").textContent = title;
+  $("modal-body").innerHTML = bodyHtml;
+  $("modal-foot").innerHTML = buttons.map((b, i) => `<button class="btn ${b.cls || ""}" type="button" data-modal-btn="${i}">${esc(b.label)}</button>`).join("");
+  $("modal-foot").querySelectorAll("button").forEach((btn, i) => btn.addEventListener("click", () => buttons[i].onClick ? buttons[i].onClick() : closeModal()));
+  $("modal-back").classList.add("open");
+  const first = $("modal-body").querySelector("input, select, textarea"); if (first) first.focus();
+}
+function closeModal() { $("modal-back").classList.remove("open"); modalSubmit = null; }
+function confirmModal(title, text, onYes, yesLabel) {
+  openModal(title, `<p style="margin:0">${esc(text)}</p>`, [{ label: "취소" }, { label: yesLabel || "삭제", cls: "primary", onClick: async () => { closeModal(); await onYes(); } }]);
+}
+
+/* ===== 품목 폼 ===== */
+function itemFormHtml(it) {
+  const cats = [...new Set([...state.items.values()].map((i) => i.category).filter(Boolean))];
+  return `<div class="form-grid">
+    <div class="field"><label for="if-name">품목명 *</label><input id="if-name" type="text" required value="${esc(it?.name)}" placeholder="예: WMF5000S"></div>
+    <div class="field"><label for="if-cat">구분 *</label><input id="if-cat" type="text" list="cat-list" required value="${esc(it?.category)}" placeholder="예: 전자동 커피머신"><datalist id="cat-list">${cats.map((c) => `<option value="${esc(c)}"></option>`).join("")}</datalist></div>
+    <div class="field"><label for="if-model">모델 · 규격</label><input id="if-model" type="text" value="${esc(it?.model)}"></div>
+    <div class="field"><label for="if-cond">상태</label><select id="if-cond">${CONDITIONS.map((c) => `<option ${it?.condition === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+    <div class="field"><label for="if-price">단가 (원)</label><input id="if-price" type="number" min="0" step="1" value="${it ? Number(it.unitPrice) || 0 : ""}"></div>
+    <div class="field"><label for="if-book">장부단가 (원, 선택)</label><input id="if-book" type="number" min="0" step="1" value="${it && it.bookPrice ? Number(it.bookPrice) : ""}"></div>
+    ${it ? "" : `<div class="field"><label for="if-init">기초재고 (대)</label><input id="if-init" type="number" min="0" step="1" value="0"></div>
+    <div class="field"><label for="if-init-date">기초재고 일자</label><input id="if-init-date" type="date" value="${today()}"></div>`}
+    <div class="field span2"><label for="if-note">비고</label><input id="if-note" type="text" value="${esc(it?.note)}"></div>
+  </div>`;
+}
+function openItemForm(existing) {
+  openModal(existing ? "품목 수정" : "품목 추가", itemFormHtml(existing), [
+    { label: "취소" },
+    { label: existing ? "저장" : "추가", cls: "primary", onClick: async () => {
+      const name = $("if-name").value.trim(), category = $("if-cat").value.trim();
+      if (!name || !category) { toast("품목명과 구분은 꼭 입력해야 합니다."); return; }
+      const item = { id: existing ? existing.id : newId("i_"), name, category, model: $("if-model").value.trim(), condition: $("if-cond").value, unitPrice: Number($("if-price").value) || 0, bookPrice: Number($("if-book").value) || 0, note: $("if-note").value.trim(), createdAt: existing?.createdAt || new Date().toISOString() };
+      try {
+        await putItem(item);
+        if (!existing) {
+          const init = Number($("if-init").value) || 0;
+          if (init > 0) await putTxn({ id: newId("t_"), date: $("if-init-date").value || today(), type: "입고", itemId: item.id, qty: init, unitPrice: item.unitPrice, partner: "", note: "기초재고 등록", createdAt: new Date().toISOString() });
+        }
+        closeModal(); toast(existing ? "품목을 수정했습니다." : "품목을 추가했습니다.");
+      } catch (e) { handleWriteError(e); }
+    } }
+  ]);
+}
+function deleteItem(id) {
+  const it = state.items.get(id); if (!it) return;
+  const cnt = [...state.txns.values()].filter((t) => t.itemId === id).length;
+  if (cnt) { openModal("삭제할 수 없습니다", `<p style="margin:0">‘${esc(it.name)}’에 입출고 내역 ${cnt}건이 연결되어 있습니다. 내역을 먼저 삭제하거나, 품목을 그대로 두고 재고 0으로 관리하세요.</p>`, [{ label: "확인" }]); return; }
+  confirmModal("품목 삭제", `‘${itemLabel(it)}’ 품목을 삭제합니다. 되돌릴 수 없습니다.`, async () => { try { await removeItem(id); toast("삭제했습니다."); } catch (e) { handleWriteError(e); } });
+}
+
+/* ===== 입출고 폼 ===== */
+function resetTxForm() {
+  state.editingTxn = null;
+  $("tx-form").reset();
+  $("tx-date").value = today();
+  $("tx-submit").textContent = "등록"; $("tx-cancel").hidden = true; $("entry-title").textContent = "입출고 등록"; $("tx-msg").textContent = "";
+  renderStockHint();
+}
+function fillTxForm(t) {
+  state.editingTxn = t.id;
+  $("tx-date").value = t.date; $("tx-type").value = t.type; $("tx-item").value = t.itemId; $("tx-qty").value = t.qty; $("tx-price").value = t.unitPrice ?? ""; $("tx-partner").value = t.partner || ""; $("tx-note").value = t.note || "";
+  $("tx-submit").textContent = "수정 저장"; $("tx-cancel").hidden = false; $("entry-title").textContent = "입출고 수정";
+  renderStockHint();
+  showTab("entry", true);
+  $("tx-qty").focus();
+}
+function quickEntry(itemId, type) {
+  resetTxForm();
+  $("tx-item").value = itemId; $("tx-type").value = type;
+  const it = state.items.get(itemId); if (it) $("tx-price").value = Number(it.unitPrice) || "";
+  renderStockHint(); showTab("entry", true); $("tx-qty").focus();
+}
+async function submitTx(ev) {
+  ev.preventDefault();
+  const itemId = $("tx-item").value, type = $("tx-type").value, date = $("tx-date").value;
+  let qty = Number($("tx-qty").value);
+  if (!itemId) { $("tx-msg").textContent = "품목을 선택하세요."; return; }
+  if (!date) { $("tx-msg").textContent = "일자를 입력하세요."; return; }
+  if (!Number.isFinite(qty) || qty === 0 || (type !== "조정" && qty < 0)) { $("tx-msg").textContent = type === "조정" ? "조정 수량은 0이 아닌 +/- 정수로 입력하세요." : "수량은 1 이상이어야 합니다."; return; }
+  qty = Math.trunc(qty);
+  const prev = state.editingTxn ? state.txns.get(state.editingTxn) : null;
+  if (type === "출고") {
+    let available = stockOf(itemId);
+    if (prev && prev.itemId === itemId) available -= signedQty(prev);
+    if (qty > available) { $("tx-msg").textContent = `현재 재고(${fmt(available)}대)보다 많이 출고할 수 없습니다.`; return; }
+  }
+  const t = { id: prev ? prev.id : newId("t_"), date, type, itemId, qty, unitPrice: Number($("tx-price").value) || 0, partner: $("tx-partner").value.trim(), note: $("tx-note").value.trim(), createdAt: prev?.createdAt || new Date().toISOString(), updatedAt: prev ? new Date().toISOString() : undefined };
+  if (t.updatedAt === undefined) delete t.updatedAt;
+  $("tx-submit").disabled = true;
+  try { await putTxn(t); toast(prev ? "내역을 수정했습니다." : `${type} ${fmt(qty)}대를 등록했습니다.`); resetTxForm(); }
+  catch (e) { handleWriteError(e); }
+  finally { $("tx-submit").disabled = false; }
+}
+function deleteTxn(id) {
+  const t = state.txns.get(id); if (!t) return;
+  const it = state.items.get(t.itemId);
+  confirmModal("내역 삭제", `${t.date} ${t.type} ${fmt(t.qty)}대 (${it ? it.name : "삭제된 품목"}) 내역을 삭제합니다. 재고가 다시 계산됩니다.`, async () => { try { await removeTxn(id); if (state.editingTxn === id) resetTxForm(); toast("삭제했습니다."); } catch (e) { handleWriteError(e); } });
+}
+
+/* ===== 기간 선택 ===== */
+function setRange(kind) {
+  const d = new Date(); const y = d.getFullYear(), m = d.getMonth();
+  const iso = (yy, mm, dd) => [yy, String(mm + 1).padStart(2, "0"), String(dd).padStart(2, "0")].join("-");
+  if (kind === "month") { $("hi-from").value = iso(y, m, 1); $("hi-to").value = iso(y, m, new Date(y, m + 1, 0).getDate()); }
+  else if (kind === "prev") { const pm = m === 0 ? 11 : m - 1, py = m === 0 ? y - 1 : y; $("hi-from").value = iso(py, pm, 1); $("hi-to").value = iso(py, pm, new Date(py, pm + 1, 0).getDate()); }
+  else if (kind === "year") { $("hi-from").value = iso(y, 0, 1); $("hi-to").value = iso(y, 11, 31); }
+  else { $("hi-from").value = ""; $("hi-to").value = ""; }
+  renderHistory();
+}
+
+/* ===== 화면 상태 보존 (재게시 시 입력값 유지) ===== */
+const HOT_FIELDS = ["st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero", "hi-from", "hi-to", "hi-item", "hi-type", "hi-q", "tx-date", "tx-type", "tx-item", "tx-qty", "tx-price", "tx-partner", "tx-note", "it-q"];
+function uiState() {
+  const f = {}; for (const id of HOT_FIELDS) { const el = $(id); f[id] = el.type === "checkbox" ? el.checked : el.value; }
+  return { tab: state.tab, editingTxn: state.editingTxn, fields: f };
+}
+function restoreUi(s) {
+  if (!s || !s.fields) return;
+  for (const id of HOT_FIELDS) { const el = $(id); if (!(id in s.fields)) continue; if (el.type === "checkbox") el.checked = !!s.fields[id]; else el.value = s.fields[id]; }
+  if (s.editingTxn) { state.editingTxn = s.editingTxn; $("tx-submit").textContent = "수정 저장"; $("tx-cancel").hidden = false; $("entry-title").textContent = "입출고 수정"; }
+  if (s.tab) showTab(s.tab, true);
+}
+
+/* ===== 이벤트 ===== */
+function bind() {
+  $("tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) showTab(b.dataset.tab, true); });
+  addEventListener("hashchange", () => showTab(location.hash.slice(1), false));
+  for (const id of ["st-asof", "st-cat", "st-cond", "st-q", "st-hide-zero"]) $(id).addEventListener("input", renderStock);
+  for (const id of ["hi-from", "hi-to", "hi-item", "hi-type", "hi-q"]) $(id).addEventListener("input", renderHistory);
+  $("it-q").addEventListener("input", renderItems);
+  document.querySelectorAll("[data-range]").forEach((b) => b.addEventListener("click", () => setRange(b.dataset.range)));
+  $("tx-form").addEventListener("submit", submitTx);
+  $("tx-cancel").addEventListener("click", resetTxForm);
+  $("tx-item").addEventListener("change", () => { const it = state.items.get($("tx-item").value); if (it && !state.editingTxn) $("tx-price").value = Number(it.unitPrice) || ""; renderStockHint(); });
+  $("btn-add-item").addEventListener("click", () => openItemForm(null));
+  $("btn-export-all").addEventListener("click", exportAll);
+  $("btn-export-stock").addEventListener("click", exportStock);
+  $("btn-export-history").addEventListener("click", exportHistory);
+  $("btn-export-items").addEventListener("click", exportItems);
+  $("modal-close").addEventListener("click", closeModal);
+  $("modal-back").addEventListener("click", (e) => { if (e.target === $("modal-back")) closeModal(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal-back").classList.contains("open")) closeModal(); });
+  document.querySelector("main").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const id = b.dataset.id;
+    switch (b.dataset.act) {
+      case "quick-in": quickEntry(id, "입고"); break;
+      case "quick-out": quickEntry(id, "출고"); break;
+      case "edit-tx": { const t = state.txns.get(id); if (t) fillTxForm(t); break; }
+      case "del-tx": deleteTxn(id); break;
+      case "edit-item": openItemForm(state.items.get(id)); break;
+      case "del-item": deleteItem(id); break;
+    }
+  });
+  window.claude?.hot?.snapshot?.(() => uiState());
+}
+
+/* ===== 시작 ===== */
+function start(saved) {
+  bind();
+  $("tx-date").value = today();
+  showTab(location.hash.slice(1) || "stock", false);
+  const inClaude = !!(window.claude && typeof window.claude.use === "function");
+  if (inClaude) {
+    setStatus("공유 데이터 연결 중", "");
+    loadTimer = setTimeout(() => { if (state.mode === "loading") setStatus("데이터에 아직 연결되지 않았습니다. 네트워크를 확인하세요.", "warn"); }, 10000);
+    window.claude.use("db").then((d) => {
+      if (d) { db = d; state.mode = "db"; subscribeDb(); }
+      else { clearTimeout(loadTimer); state.mode = "local"; loadLocal(false); setStatus("로그인 후 공유 데이터를 볼 수 있습니다", "warn"); render(); }
+    });
+    window.claude.use("downloads").then((dl) => { downloads = dl; });
+  } else {
+    // 공개 웹(github.io 등)에서는 초기 예시 데이터를 넣지 않고, 이 브라우저에만 저장됨을 알린다.
+    const publicHost = /\.(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(location.hostname);
+    state.mode = "local"; loadLocal(!publicHost);
+    setStatus(publicHost ? "이 브라우저에만 저장됨 (기기 간 공유 안 됨)" : "이 브라우저에 저장 (로컬)", publicHost ? "warn" : "ok");
+  }
+  render();
+  restoreUi(saved);
+  renderStockHint();
+}
+if (window.claude?.hot?.ready) window.claude.hot.ready((d) => start(d || {}));
+else start({});
+</script>
+</body>
+</html>
